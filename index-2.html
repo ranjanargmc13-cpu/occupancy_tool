@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Target Occupancy Calculator</title>
+<style>
+/* Design plan: a scientific instrument, not a dashboard. Neutral surfaces, one
+   accent hue (blue slot 1) reserved for "differentially occupied", everything
+   else in text inks. Shape (hollow) carries the non-binder channel so colour
+   never carries meaning alone. Light/dark from the same ramps. */
+:root{
+  color-scheme: light;
+  --surface-1:#ffffff; --plane:#f9f9f9;
+  --ink-1:#191919; --ink-2:#666666;
+  --grid:#e7e7e7; --axis:#c2c2c2; --border:rgba(11,11,11,0.10);
+  --series-1:#257de0; --critical:#dc3c3d; --warning:#fbb315;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{ color-scheme: dark;
+    --surface-1:#191919; --plane:#0b0b0b;
+    --ink-1:#efefef; --ink-2:#9c9c9c;
+    --grid:#303030; --axis:#474747; --border:rgba(255,255,255,0.10);
+    --series-1:#338ced; --critical:#dc3c3d; --warning:#fbb315;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--plane);color:var(--ink-1);font-family:var(--sans);font-size:15px;line-height:1.55}
+.wrap{max-width:1060px;margin:0 auto;padding:28px 20px 72px}
+h1{font-size:23px;margin:0 0 6px;letter-spacing:-0.01em}
+h2{font-size:16px;margin:0 0 12px;letter-spacing:-0.005em}
+h3{font-size:13px;margin:0 0 8px;color:var(--ink-2);font-weight:600;text-transform:uppercase;letter-spacing:0.05em}
+p{margin:0 0 12px}
+.sub{color:var(--ink-2);margin:0 0 24px;max-width:66ch}
+.card{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:18px;margin:0 0 18px}
+.grid2{display:grid;gap:18px;grid-template-columns:1fr}
+@media(min-width:780px){.grid2{grid-template-columns:1fr 1fr}}
+label{display:block;font-size:12.5px;color:var(--ink-2);margin:0 0 3px}
+input[type=text],input[type=number],textarea,select{
+  width:100%;padding:7px 9px;font:inherit;font-size:14px;background:var(--plane);
+  color:var(--ink-1);border:1px solid var(--border);border-radius:6px}
+textarea{font-family:var(--mono);font-size:12.5px;min-height:150px;resize:vertical;white-space:pre}
+.row{display:grid;gap:10px;grid-template-columns:1fr 1fr;margin:0 0 10px}
+.derived{font-family:var(--mono);font-size:12.5px;color:var(--ink-2);border-top:1px solid var(--border);margin-top:12px;padding-top:10px}
+.derived b{color:var(--ink-1);font-weight:600}
+button{font:inherit;font-size:14px;padding:8px 15px;border-radius:7px;border:1px solid var(--border);
+  background:var(--surface-1);color:var(--ink-1);cursor:pointer}
+button.primary{background:var(--series-1);border-color:var(--series-1);color:#fff;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin:0 0 18px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font-weight:600;color:var(--ink-2);font-size:11.5px;text-transform:uppercase;
+  letter-spacing:0.04em;padding:0 10px 7px 0;border-bottom:1px solid var(--axis)}
+td{padding:6px 10px 6px 0;border-bottom:1px solid var(--grid);font-variant-numeric:tabular-nums}
+td.gene{font-family:var(--mono);font-size:12.5px}
+.flag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:20px;border:1px solid var(--border);color:var(--ink-2)}
+.flag.diff{background:var(--series-1);border-color:var(--series-1);color:#fff;font-weight:600}
+.banner{border-radius:8px;padding:11px 14px;font-size:13.5px;margin:0 0 16px;border:1px solid var(--border)}
+.banner.warn{border-color:var(--warning);background:color-mix(in srgb,var(--warning) 11%,transparent)}
+.banner.stop{border-color:var(--critical);background:color-mix(in srgb,var(--critical) 10%,transparent)}
+.caveats{font-size:13.5px;color:var(--ink-2)}
+.caveats li{margin:0 0 7px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2);margin:0 0 4px}
+.key{display:inline-flex;align-items:center;gap:6px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--series-1)}
+.dot.other{background:var(--ink-2)}
+.dot.hollow{background:transparent;border:2px solid var(--ink-2)}
+.empty{color:var(--ink-2);font-size:14px;padding:22px 0;text-align:center}
+.tip{position:fixed;pointer-events:none;background:var(--surface-1);border:1px solid var(--axis);
+  border-radius:6px;padding:6px 9px;font-size:12px;font-family:var(--mono);box-shadow:0 2px 10px rgba(0,0,0,.14);
+  opacity:0;transition:opacity .09s;z-index:9}
+hr{border:0;border-top:1px solid var(--border);margin:22px 0}
+code{font-family:var(--mono);font-size:12.5px;background:var(--plane);padding:1px 5px;border-radius:4px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Target occupancy calculator</h1>
+<p class="sub">How tightly a drug binds a protein tells you little on its own. What matters is the fraction of
+that protein actually occupied at the exposure patients receive — which needs the <em>free</em> drug
+concentration, not the total. This computes that, compares two drugs, and refuses to give a verdict when
+the data are too thin to support one.</p>
+
+<div id="exampleBanner" class="banner warn" style="display:none">
+  <b>Format example loaded — these are not real drug values.</b> Replace every field with values from the
+  product label and a kinome profiling table before reading anything into the output.
+</div>
+
+<div class="controls">
+  <button class="primary" id="compute">Compute occupancy</button>
+  <button id="loadExample">Fill format example</button>
+  <button id="clear">Clear</button>
+</div>
+
+<div class="grid2">
+  <div class="card" id="cardA"></div>
+  <div class="card" id="cardB"></div>
+</div>
+
+<div class="card">
+  <h2>Assumptions you are making</h2>
+  <div class="row">
+    <div>
+      <label for="mult">Local concentration multiplier (× plasma free)</label>
+      <input type="number" id="mult" value="1" min="0.001" step="any">
+    </div>
+    <div>
+      <label for="absent">Targets absent from a drug's table are treated as</label>
+      <select id="absent">
+        <option value="nonbinder" selected>Non-binders (occupancy 0)</option>
+        <option value="unmeasured">Not measured (excluded from the comparison)</option>
+      </select>
+    </div>
+  </div>
+  <div class="row">
+    <div style="grid-column:1/-1">
+      <label for="coen">Proteins the source flags as possibly co-enriched</label>
+      <select id="coen">
+        <option value="exclude" selected>Flag and exclude from the differential</option>
+        <option value="flag">Flag but still count them</option>
+        <option value="ignore">Ignore the annotation</option>
+      </select>
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label for="floor">Occupancy floor for the higher drug</label>
+      <input type="number" id="floor" value="0.05" min="0" max="1" step="any">
+    </div>
+    <div>
+      <label for="fold">Minimum fold difference</label>
+      <input type="number" id="fold" value="10" min="1" step="any">
+    </div>
+  </div>
+  <p class="caveats" style="margin:4px 0 0">The multiplier asks what happens if tissue concentration exceeds
+  plasma. Raising it shifts every occupancy upward but rarely changes the <em>ranking</em>, which is the point
+  of being able to try it. The absent-target choice matters more than it looks: competition binding data
+  normally omit non-binders, so omission usually means "did not bind" — but if the two drugs were profiled
+  against different panels, omission means "never tested", and calling that a difference would be an
+  artefact.</p>
+</div>
+
+<div class="card">
+  <h2>Occupancy</h2>
+  <div id="verdict"></div>
+  <div id="tableWrap"><div class="empty">Enter exposure parameters and a Kd table for at least one drug, then compute.</div></div>
+</div>
+
+<div class="card">
+  <h2>Selectivity against the intended target</h2>
+  <p class="caveats" style="margin:0 0 14px">For a compound in development the question is rarely "what does
+  it hit" but "at the exposure needed to engage the thing I am aiming at, what else comes along". Name the
+  intended target and this answers that.</p>
+  <div class="row">
+    <div><label for="primary">Intended target (gene symbol)</label>
+      <input type="text" id="primary" placeholder="e.g. CDK4" spellcheck="false"></div>
+    <div><label for="goal">Occupancy wanted at that target</label>
+      <input type="number" id="goal" value="0.9" min="0.01" max="0.999" step="any"></div>
+  </div>
+  <div id="devOut"></div>
+</div>
+
+<div class="card" id="plotCard" style="display:none">
+  <h2>Occupancy, drug A against drug B</h2>
+  <div class="legend">
+    <span class="key"><span class="dot"></span> differentially occupied</span>
+    <span class="key"><span class="dot other"></span> occupied by both, or by neither above the floor</span>
+    <span class="key"><span class="dot hollow"></span> absent from one drug's table</span>
+  </div>
+  <div id="plot"></div>
+  <p class="caveats" id="plotNote" style="margin:8px 0 0"></p>
+</div>
+
+<div class="card" id="proCard">
+  <h2>What patients reported in trials</h2>
+  <p class="caveats" style="margin:0 0 14px">Between-arm differences on the EORTC QLQ-C30, from trials that posted
+  domain-level results. Positive means worse on the named drug. Type a drug name above that matches one of the
+  agents below and this fills in.</p>
+  <div class="row">
+    <div>
+      <label for="domain">Domain</label>
+      <select id="domain">
+        <option value="__all">All domains</option>
+        <option value="diarrhoea" selected>Diarrhoea</option>
+        <option value="nausea_vomiting">Nausea and vomiting</option>
+        <option value="constipation">Constipation</option>
+        <option value="appetite_loss">Appetite loss</option>
+        <option value="fatigue">Fatigue</option>
+        <option value="pain">Pain</option>
+        <option value="dyspnoea">Dyspnoea</option>
+        <option value="global_health">Global health</option>
+        <option value="physical_fn">Physical functioning</option>
+      </select>
+    </div>
+    <div>
+      <label for="proFilter">Comparisons to include</label>
+      <select id="proFilter">
+        <option value="placebo" selected>Placebo-controlled only</option>
+        <option value="clean">Placebo-controlled or matched backbone</option>
+        <option value="all">All, including confounded</option>
+      </select>
+    </div>
+  </div>
+  <div id="proOut"><div class="empty">Loading trial data…</div></div>
+</div>
+
+<div class="card">
+  <h2>What this does not tell you</h2>
+  <ul class="caveats">
+    <li><b>Occupancy is engagement, not consequence.</b> Half-occupancy of a protein with large functional
+    reserve may do nothing; a fifth of a rate-limiting one may matter. A differentially occupied target is a
+    candidate, never a cause.</li>
+    <li><b>Binding constants are not interchangeable.</b> A competition-binding Kd, an enzymatic IC<sub>50</sub>
+    and a cellular EC<sub>50</sub> measure different things. Mixing them across drugs silently invalidates the
+    comparison, and this page cannot detect it.</li>
+    <li><b>Plasma free concentration is a proxy for what reaches the tissue</b> — a poor one for the gut lumen,
+    the CNS and anywhere with active transport. That is what the multiplier is for.</li>
+    <li><b>Active metabolites are excluded</b> unless you fold them into Cmax yourself. For drugs with
+    pharmacologically active metabolites this understates exposure.</li>
+    <li><b>Single-dose Cmax understates steady state.</b> Labels usually quote single dose; use the
+    accumulation ratio, and use the same convention for both drugs.</li>
+  </ul>
+</div>
+
+<p class="caveats" style="margin-top:26px">Occupancy = C<sub>free</sub> / (C<sub>free</sub> + K<sub>d</sub>).
+C<sub>free</sub> = (Cmax<sub>ng/mL</sub> / MW × 1000 × accumulation ratio) × (1 − PPB/100) × multiplier.
+pK<sub>d</sub> converts as K<sub>d</sub>(nM) = 10<sup>(9 − pK<sub>d</sub>)</sup>.</p>
+
+<div class="tip" id="tip"></div>
+
+<script>
+const DRUGS = [
+  {id:'A', label:'Drug A', name:'', cmax:'', mw:'', ppb:'', acc:'1', kd:''},
+  {id:'B', label:'Drug B', name:'', cmax:'', mw:'', ppb:'', acc:'1', kd:''}
+];
+
+function cardHTML(d){
+  return `<h2>${d.label}</h2>
+  <div style="margin:0 0 10px"><label for="lib${d.id}">Load a curated drug</label>
+    <select id="lib${d.id}"><option value="">— none, I'll enter my own —</option></select></div>
+  <div style="margin:0 0 10px"><label for="name${d.id}">Name</label>
+    <input type="text" id="name${d.id}" placeholder="e.g. the compound you are profiling"></div>
+  <div class="row">
+    <div><label for="cmax${d.id}">Cmax (ng/mL)</label><input type="number" id="cmax${d.id}" step="any"></div>
+    <div><label for="mw${d.id}">Molecular weight (g/mol)</label><input type="number" id="mw${d.id}" step="any"></div>
+  </div>
+  <div class="row">
+    <div><label for="ppb${d.id}">Plasma protein bound (%)</label><input type="number" id="ppb${d.id}" min="0" max="99.999" step="any"></div>
+    <div><label for="acc${d.id}">Accumulation ratio</label><input type="number" id="acc${d.id}" step="any" value="1"></div>
+  </div>
+  <div class="row">
+    <div><label for="cmin${d.id}">Trough Cmin (ng/mL) — optional</label><input type="number" id="cmin${d.id}" step="any"></div>
+    <div><label for="aff${d.id}">Affinity values are</label>
+      <select id="aff${d.id}">
+        <option value="Kd">K&#8338; — competition binding</option>
+        <option value="Ki">K&#7522;</option>
+        <option value="IC50">IC&#8325;&#8320; — enzymatic</option>
+        <option value="EC50">EC&#8325;&#8320; — cellular</option>
+      </select></div>
+  </div>
+  <div>
+    <label for="kd${d.id}">Binding table — one per line: <code>GENE, Kd_nM</code> or <code>GENE, pKd=8.4</code></label>
+    <textarea id="kd${d.id}" spellcheck="false" placeholder="GSK3A, 42&#10;CDK9, 310&#10;PIM1, pKd=6.8"></textarea>
+  </div>
+  <div class="derived" id="derived${d.id}">Enter Cmax, MW and protein binding to see the free concentration.</div>`;
+}
+document.getElementById('cardA').innerHTML = cardHTML(DRUGS[0]);
+document.getElementById('cardB').innerHTML = cardHTML(DRUGS[1]);
+
+const $ = id => document.getElementById(id);
+const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
+
+function exposure(id){
+  const cmax = num($('cmax'+id).value), mw = num($('mw'+id).value),
+        ppb = num($('ppb'+id).value), acc = num($('acc'+id).value),
+        cmin = num($('cmin'+id).value);
+  if(cmax===null || mw===null || mw<=0 || ppb===null || acc===null) return null;
+  if(ppb<0 || ppb>=100) return null;
+  const f = 1 - ppb/100;
+  const total = cmax/mw*1000*acc;
+  return {total, free: total*f, cmax, mw, ppb, acc,
+          freeMin: cmin===null ? null : (cmin/mw*1000*acc)*f};
+}
+
+function parseKd(text){
+  const out = [], bad = [];
+  for(const raw of text.split('\n')){
+    const line = raw.trim();
+    if(!line || line.startsWith('#')) continue;
+    let parts = line.split(/[,\t]+|\s{2,}/).map(s=>s.trim()).filter(Boolean);
+    if(parts.length < 2) parts = line.split(/\s+/).map(s=>s.trim()).filter(Boolean);
+    if(parts.length < 2){ bad.push(line); continue; }
+    const gene = parts[0].toUpperCase();
+    let v = parts[1].replace(/\s/g,''), kd = null;
+    const pk = v.match(/^p?kd?=?(-?[\d.]+)$/i);
+    if(/pkd/i.test(v) && pk){ kd = Math.pow(10, 9 - parseFloat(pk[1])); }
+    else { const n = parseFloat(v); if(Number.isFinite(n) && n>0) kd = n; }
+    if(kd===null || !Number.isFinite(kd)){ bad.push(line); continue; }
+    out.push({gene, kd});
+  }
+  const seen = new Map();
+  for(const r of out) if(!seen.has(r.gene) || r.kd < seen.get(r.gene).kd) seen.set(r.gene, r);
+  return {rows:[...seen.values()], bad};
+}
+
+const occ = (free, kd) => free/(free+kd);
+const fmt = (x, p=3) => x===null||x===undefined ? '—' : x.toFixed(p);
+
+let LAST = null;
+
+function compute(){
+  const mult = num($('mult').value) ?? 1;
+  const floor = num($('floor').value) ?? 0.05;
+  const minFold = num($('fold').value) ?? 10;
+  const absentMode = $('absent').value;
+
+  const drugs = ['A','B'].map(id=>{
+    const exp = exposure(id);
+    const p = parseKd($('kd'+id).value);
+    const name = $('name'+id).value.trim() || ('Drug '+id);
+    const free = exp ? exp.free*mult : null;
+    const freeMin = exp && exp.freeMin!==null ? exp.freeMin*mult : null;
+    const map = new Map(), mapMin = new Map();
+    const kds = new Map(p.rows.map(r=>[r.gene, r.kd]));
+    if(free!==null) for(const r of p.rows){
+      map.set(r.gene, occ(free, r.kd));
+      if(freeMin!==null) mapMin.set(r.gene, occ(freeMin, r.kd));
+    }
+    $('derived'+id).innerHTML = exp
+      ? `Total Cmax <b>${exp.total.toFixed(1)} nM</b> · free <b>${exp.free.toFixed(2)} nM</b>`
+        + (exp.freeMin!==null ? ` · free trough <b>${exp.freeMin.toFixed(2)} nM</b>` : '')
+        + (mult!==1 ? ` · at ${mult}× → <b>${free.toFixed(2)} nM</b>` : '')
+        + ` · ${p.rows.length} target${p.rows.length===1?'':'s'} as ${$('aff'+id).value}`
+        + (p.bad.length ? ` · <span style="color:var(--critical)">${p.bad.length} line${p.bad.length===1?'':'s'} not parsed</span>` : '')
+      : 'Enter Cmax, MW and protein binding to see the free concentration.';
+    return {id, name, exp, free, freeMin, map, mapMin, kds,
+            aff: $('aff'+id).value, nTargets:p.rows.length, bad:p.bad};
+  });
+
+  const [A,B] = drugs;
+  const genes = [...new Set([...A.map.keys(), ...B.map.keys()])];
+
+  const rows = genes.map(g=>{
+    const inA = A.map.has(g), inB = B.map.has(g);
+    let oa = inA ? A.map.get(g) : (absentMode==='nonbinder' && A.free!==null ? 0 : null);
+    let ob = inB ? B.map.get(g) : (absentMode==='nonbinder' && B.free!==null ? 0 : null);
+    let fold = null, dir = null, diff = false;
+    if(oa!==null && ob!==null){
+      const hi = Math.max(oa,ob), lo = Math.min(oa,ob);
+      fold = lo>0 ? hi/lo : Infinity;
+      dir = oa>ob ? 'A' : (ob>oa ? 'B' : null);
+      diff = hi>=floor && fold>=minFold;
+    }
+    const coen = COEN.has(g) && $('coen').value !== 'ignore';
+    if(coen && $('coen').value === 'exclude') diff = false;
+    return {gene:g, oa, ob, fold, dir, diff, coen, absent: !inA || !inB};
+  }).sort((x,y)=> Math.max(y.oa??-1,y.ob??-1) - Math.max(x.oa??-1,x.ob??-1));
+
+  LAST = {A,B,rows,floor,minFold,absentMode,mult};
+  render();
+  renderDev();
+}
+
+function render(){
+  const {A,B,rows,floor,minFold} = LAST;
+  const vd = $('verdict');
+  const nDiff = rows.filter(r=>r.diff).length;
+  const comparable = A.free!==null && B.free!==null && A.nTargets>0 && B.nTargets>0;
+  const thin = Math.min(A.nTargets,B.nTargets) < 10;
+
+  let v = '';
+  if(!A.free && !B.free){ v = ''; }
+  else if(!comparable){
+    v = `<div class="banner warn">Only one drug has both exposure parameters and a binding table, so no
+      comparison is possible. Occupancies below are absolute, not differential.</div>`;
+  } else if(thin){
+    v = `<div class="banner stop"><b>Inconclusive — too few targets to support a verdict.</b>
+      ${A.name} has ${A.nTargets} and ${B.name} has ${B.nTargets}; fewer than 10 for either drug means a
+      difference here could easily be an artefact of which targets happened to be measured. The numbers are
+      shown, the conclusion is withheld.</div>`;
+  } else {
+    v = `<div class="banner"><b>${nDiff} differentially occupied target${nDiff===1?'':'s'}</b> — occupancy
+      ≥ ${floor} in the higher drug and ≥ ${minFold}-fold between them, across ${rows.length} compared.
+      These are candidates for a pharmacological difference between ${A.name} and ${B.name}, not an
+      explanation of one.${(()=>{ const n = rows.filter(r=>r.coen).length;
+        return n && $('coen').value!=='ignore'
+          ? ` ${n} further target${n===1?' was':'s were'} flagged by the source as possibly co-enriched${$('coen').value==='exclude'?' and excluded':''}.` : ''; })()}</div>`;
+  }
+  if(comparable && A.aff !== B.aff){
+    v += `<div class="banner stop"><b>The two drugs' affinity values are different quantities</b> —
+      ${A.name} as ${A.aff}, ${B.name} as ${B.aff}. These measure different things, so the comparison
+      below is not valid however clean it looks. Use one assay type for both drugs.</div>`;
+  } else if(comparable && A.aff !== 'Kd'){
+    v += `<div class="banner warn">Both drugs entered as ${A.aff}. The occupancy equation assumes a
+      dissociation constant, so absolute values here are approximate — but because both sides come from the
+      same quantity, the ratio the differential criterion uses is far more robust than the absolute numbers.</div>`;
+  }
+  const badAll = [...A.bad, ...B.bad];
+  if(badAll.length) v += `<div class="banner stop">${badAll.length} line${badAll.length===1?'':'s'} could not
+    be read and ${badAll.length===1?'was':'were'} ignored: <code>${badAll.slice(0,4).map(s=>s.replace(/</g,'&lt;')).join('</code>, <code>')}</code>${badAll.length>4?' …':''}</div>`;
+  v += libraryNote();
+  vd.innerHTML = v;
+
+  if(!rows.length){
+    $('tableWrap').innerHTML = `<div class="empty">No targets parsed yet.</div>`;
+    $('plotCard').style.display='none'; return;
+  }
+
+  const anyTrough = A.mapMin.size || B.mapMin.size;
+  const occCell = (val, drug, gene) => {
+    if(val===null) return '<span style="color:var(--ink-2)">n.m.</span>';
+    const mn = drug.mapMin.get(gene);
+    return fmt(val) + (mn!==undefined ? ` <span style="color:var(--ink-2)">&rarr; ${fmt(mn)}</span>` : '');
+  };
+  const head = `<tr><th>Target</th><th>${esc(A.name)}${anyTrough?' <span style="font-weight:400;text-transform:none">peak &rarr; trough</span>':''}</th>
+    <th>${esc(B.name)}${anyTrough?' <span style="font-weight:400;text-transform:none">peak &rarr; trough</span>':''}</th><th>Fold</th><th>Higher</th><th></th></tr>`;
+  const body = rows.map(r=>`<tr>
+    <td class="gene">${esc(r.gene)}</td>
+    <td>${occCell(r.oa, A, r.gene)}</td>
+    <td>${occCell(r.ob, B, r.gene)}</td>
+    <td>${r.fold===null?'—':(r.fold===Infinity?'∞':r.fold.toFixed(1)+'×')}</td>
+    <td>${r.dir?esc(r.dir==='A'?A.name:B.name):'—'}</td>
+    <td>${r.diff?'<span class="flag diff">differential</span>':''}${r.coen?' <span class="flag">co-enriched</span>':''}${(!r.diff&&!r.coen&&r.absent)?'<span class="flag">absent from one table</span>':''}</td>
+  </tr>`).join('');
+  $('tableWrap').innerHTML = `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
+
+  if(A.free!==null && B.free!==null) drawPlot(); else $('plotCard').style.display='none';
+}
+
+function esc(s){ return String(s).replace(/[<>&]/g, c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c])); }
+
+function drawPlot(){
+  const {A,B,rows} = LAST;
+  const pts = rows.filter(r=>r.oa!==null && r.ob!==null);
+  if(!pts.length){ $('plotCard').style.display='none'; return; }
+  $('plotCard').style.display='';
+
+  const W=640, H=440, m={t:14,r:18,b:52,l:60};
+  const pw=W-m.l-m.r, ph=H-m.t-m.b;
+  const x = v => m.l + v*pw, y = v => m.t + (1-v)*ph;
+  const ticks=[0,0.25,0.5,0.75,1];
+
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block;overflow:visible" role="img"
+     aria-label="Occupancy by ${esc(A.name)} against ${esc(B.name)}">`;
+  for(const t of ticks){
+    s+=`<line x1="${x(t)}" y1="${m.t}" x2="${x(t)}" y2="${m.t+ph}" stroke="var(--grid)" stroke-width="1"/>`;
+    s+=`<line x1="${m.l}" y1="${y(t)}" x2="${m.l+pw}" y2="${y(t)}" stroke="var(--grid)" stroke-width="1"/>`;
+    s+=`<text x="${x(t)}" y="${m.t+ph+18}" fill="var(--ink-2)" font-size="11" text-anchor="middle">${t}</text>`;
+    s+=`<text x="${m.l-9}" y="${y(t)+4}" fill="var(--ink-2)" font-size="11" text-anchor="end">${t}</text>`;
+  }
+  s+=`<line x1="${m.l}" y1="${m.t+ph}" x2="${m.l+pw}" y2="${m.t+ph}" stroke="var(--axis)" stroke-width="1"/>`;
+  s+=`<line x1="${m.l}" y1="${m.t}" x2="${m.l}" y2="${m.t+ph}" stroke="var(--axis)" stroke-width="1"/>`;
+  s+=`<line x1="${x(0)}" y1="${y(0)}" x2="${x(1)}" y2="${y(1)}" stroke="var(--axis)" stroke-width="1" stroke-dasharray="4 4"/>`;
+  s+=`<text x="${m.l+pw/2}" y="${H-10}" fill="var(--ink-2)" font-size="12" text-anchor="middle">occupancy — ${esc(A.name)}</text>`;
+  s+=`<text transform="translate(16,${m.t+ph/2}) rotate(-90)" fill="var(--ink-2)" font-size="12" text-anchor="middle">occupancy — ${esc(B.name)}</text>`;
+
+  for(const r of pts){
+    const cx=x(r.oa), cy=y(r.ob), hollow=r.absent;
+    const fill = r.diff ? 'var(--series-1)' : 'var(--ink-2)';
+    s+=`<circle cx="${cx}" cy="${cy}" r="5.5" fill="${hollow?'none':fill}" stroke="${hollow?fill:'var(--surface-1)'}"
+        stroke-width="2" data-g="${esc(r.gene)}" data-a="${fmt(r.oa)}" data-b="${fmt(r.ob)}"
+        data-f="${r.fold===Infinity?'∞':(r.fold===null?'—':r.fold.toFixed(1)+'×')}" style="cursor:crosshair"/>`;
+  }
+  const labelled = pts.filter(r=>r.diff).slice(0,6);
+  for(const r of labelled){
+    s+=`<text x="${x(r.oa)+9}" y="${y(r.ob)-7}" fill="var(--ink-1)" font-size="11"
+        font-family="var(--mono)">${esc(r.gene)}</text>`;
+  }
+  s+='</svg>';
+  $('plot').innerHTML = s;
+
+  const nHollow = pts.filter(p=>p.absent).length;
+  $('plotNote').innerHTML = `Dashed line is equal occupancy. ${labelled.length
+    ? `Labelled: the ${labelled.length} differentially occupied target${labelled.length===1?'':'s'} furthest from it. `
+    : 'No target meets the differential criterion. '}`
+    + (nHollow ? `Hollow markers (${nHollow}) are targets absent from one drug's table and scored as
+       non-binders — they sit on an axis by construction, not by measurement.` : '');
+
+  const tip=$('tip');
+  $('plot').querySelectorAll('circle').forEach(c=>{
+    c.addEventListener('mouseenter',e=>{
+      tip.innerHTML=`${c.dataset.g}<br>${esc(A.name)} ${c.dataset.a}<br>${esc(B.name)} ${c.dataset.b}<br>${c.dataset.f}`;
+      tip.style.opacity='1';
+    });
+    c.addEventListener('mousemove',e=>{ tip.style.left=(e.clientX+14)+'px'; tip.style.top=(e.clientY+14)+'px'; });
+    c.addEventListener('mouseleave',()=>{ tip.style.opacity='0'; });
+  });
+}
+
+function renderDev(){
+  const box = $('devOut');
+  if(!LAST){ box.innerHTML = ''; return; }
+  const gene = $('primary').value.trim().toUpperCase();
+  const goal = Math.min(0.999, Math.max(0.01, num($('goal').value) ?? 0.9));
+  if(!gene){
+    box.innerHTML = `<div class="empty" style="padding:14px 0">Name the intended target to see how much
+      exposure it needs and what else is engaged at that exposure.</div>`;
+    return;
+  }
+  let h = '';
+  for(const d of [LAST.A, LAST.B]){
+    if(d.free===null || !d.kds.has(gene)) continue;
+    const kdP = d.kds.get(gene);
+    const now = occ(d.free, kdP);
+    const cNeed = kdP*goal/(1-goal);
+    const scale = cNeed/d.free;
+    const rows = [...d.kds.entries()].filter(([g])=>g!==gene)
+      .map(([g,kd])=>({g, now: occ(d.free,kd), at: occ(cNeed,kd), ratio: kd/kdP}))
+      .sort((x,y)=>y.at-x.at);
+    const over = rows.filter(r=>r.at>=0.5).length;
+    h += `<h3 style="margin-top:18px">${esc(d.name)} &middot; intended target ${esc(gene)}</h3>
+      <div class="banner ${scale>1?'warn':''}">
+        ${esc(d.aff)} ${kdP} nM &middot; occupancy at current free exposure <b>${fmt(now)}</b>.
+        Reaching ${(goal*100).toFixed(0)}% needs <b>${cNeed.toFixed(2)} nM</b> free, which is
+        <b>${scale.toFixed(2)}&times;</b> the current ${scale>1?'— a dose increase':'— reachable below the current dose'}.
+      </div>`;
+    if(!rows.length){ h += `<p class="caveats">No other targets in this drug's table.</p>`; continue; }
+    h += `<table><thead><tr><th>Off-target</th><th>Fold weaker than ${esc(gene)}</th>
+      <th>Occupancy now</th><th>At ${(goal*100).toFixed(0)}% of ${esc(gene)}</th></tr></thead><tbody>`;
+    for(const r of rows.slice(0,30)){
+      const hot = r.at>=0.5;
+      h += `<tr><td class="gene">${esc(r.g)}</td>
+        <td>${r.ratio>=1?r.ratio.toFixed(1)+'×':'<span style="color:var(--critical)">'+(1/r.ratio).toFixed(1)+'× tighter</span>'}</td>
+        <td>${fmt(r.now)}</td>
+        <td>${hot?'<b>':''}${fmt(r.at)}${hot?'</b>':''}</td></tr>`;
+    }
+    h += `</tbody></table><p class="caveats" style="margin:6px 0 0">
+      ${over} of ${rows.length} other target${rows.length===1?'':'s'} would exceed 50% occupancy at the
+      exposure needed for ${(goal*100).toFixed(0)}% of ${esc(gene)}${rows.length>30?' (first 30 shown)':''}.
+      Anything bound <em>tighter</em> than the intended target is flagged in red — it is engaged first,
+      at every dose.</p>`;
+  }
+  if(!h) h = `<div class="empty" style="padding:14px 0">${esc(gene)} is not in either binding table, or
+    exposure is incomplete for the drug that has it.</div>`;
+  box.innerHTML = h;
+}
+['primary','goal'].forEach(id=>$(id).addEventListener('input',renderDev));
+
+/* ---------- curated drug library ---------- */
+let LIB = null, COEN = new Set();
+fetch('drugs.json').then(r=>r.json()).then(j=>{
+  LIB = j;
+  COEN = new Set(j.coenriched || []);
+  for(const id of ['A','B']){
+    const sel = $('lib'+id);
+    for(const [key,v] of Object.entries(j.drugs)){
+      const o = document.createElement('option');
+      o.value = key; o.textContent = v.label;
+      sel.appendChild(o);
+    }
+    sel.addEventListener('change', ()=>loadDrug(id, sel.value));
+  }
+}).catch(()=>{});
+
+function loadDrug(id, key){
+  if(!key || !LIB) return;
+  const v = LIB.drugs[key];
+  $('name'+id).value = v.label;
+  $('cmax'+id).value = v.cmax; $('mw'+id).value = v.mw;
+  $('ppb'+id).value = v.ppb;   $('acc'+id).value = v.acc;
+  $('cmin'+id).value = v.cmin; $('aff'+id).value = v.aff;
+  $('kd'+id).value = v.targets.map(t=>`${t[0]}, ${t[1]}`).join('\n');
+  const d = $('derived'+id);
+  d.innerHTML = `<b>${v.label}</b> &middot; ${v.dose} &middot; ${v.targets.length} targets loaded. Press Compute.`;
+  renderPRO();
+}
+
+function libraryNote(){
+  if(!LIB) return '';
+  const keys = ['A','B'].map(id=>$('lib'+id).value).filter(Boolean);
+  if(!keys.length) return '';
+  return `<div class="banner" style="margin-top:14px"><b>Curated values in use.</b> `
+    + keys.map(k=>`<br><b>${LIB.drugs[k].label}:</b> ${LIB.drugs[k].note}`).join('')
+    + `<br><br>${LIB.source_note}</div>`;
+}
+
+$('compute').addEventListener('click', compute);
+$('clear').addEventListener('click', ()=>{
+  ['A','B'].forEach(id=>{ ['name','cmax','mw','ppb','kd','cmin'].forEach(f=>$(f+id).value='');
+    $('acc'+id).value='1'; $('aff'+id).value='Kd'; $('lib'+id).value=''; });
+  $('primary').value=''; $('devOut').innerHTML='';
+  $('mult').value='1'; $('exampleBanner').style.display='none';
+  $('tableWrap').innerHTML='<div class="empty">Enter exposure parameters and a Kd table for at least one drug, then compute.</div>';
+  $('verdict').innerHTML=''; $('plotCard').style.display='none';
+});
+$('loadExample').addEventListener('click', ()=>{
+  $('nameA').value='Example compound 1'; $('cmaxA').value='100'; $('mwA').value='500'; $('ppbA').value='90'; $('accA').value='1';
+  $('kdA').value=['KIN1, 12','KIN2, 40','KIN3, 150','KIN4, 900','KIN5, 3','KIN6, 2200','KIN7, 65','KIN8, 18','KIN9, 480','KIN10, 7','KIN11, 1300'].join('\n');
+  $('nameB').value='Example compound 2'; $('cmaxB').value='80'; $('mwB').value='450'; $('ppbB').value='95'; $('accB').value='1';
+  $('kdB').value=['KIN1, 15','KIN2, 2600','KIN3, 120','KIN4, 850','KIN5, 4','KIN7, 3100','KIN8, 25','KIN9, 500','KIN10, 9','KIN11, 1250','KIN12, 60'].join('\n');
+  $('exampleBanner').style.display='';
+  compute();
+});
+['mult','absent','floor','fold','coen'].forEach(id=>$(id).addEventListener('change',()=>{ if(LAST) compute(); }));
+
+/* ---------- patient-reported outcomes ---------- */
+const CONTROL = 'financial_difficulties';
+const TYPE_LABEL = {placebo_controlled:'placebo-controlled', matched_backbone:'matched backbone',
+                    head_to_head_or_mismatch:'confounded'};
+let PRO = null, AGENTS = [];
+
+fetch('pro.json').then(r=>r.json()).then(j=>{
+  PRO = j.rows;
+  AGENTS = [...new Set(PRO.map(r=>r.agent))].sort();
+  renderPRO();
+}).catch(()=>{ $('proOut').innerHTML =
+  '<div class="banner stop">Trial data could not be loaded, so this panel is unavailable. The occupancy calculator above is unaffected.</div>'; });
+
+function allowed(r){
+  const f = $('proFilter').value;
+  if(!r.instrument_ok) return false;
+  if(f==='all') return true;
+  if(f==='clean') return r.comparison_type!=='head_to_head_or_mismatch';
+  return r.comparison_type==='placebo_controlled';
+}
+const BRAND = {ibrance:'palbociclib', verzenio:'abemaciclib', lynparza:'olaparib', zejula:'niraparib',
+  talzenna:'talazoparib', xalkori:'crizotinib', tarceva:'erlotinib', sutent:'sunitinib',
+  nexavar:'sorafenib', imbruvica:'ibrutinib', rydapt:'midostaurin', afinitor:'everolimus',
+  velcade:'bortezomib', keytruda:'pembrolizumab', rituxan:'rituximab', mabthera:'rituximab',
+  herceptin:'trastuzumab', avastin:'bevacizumab', erbitux:'cetuximab', venclexta:'venetoclax'};
+
+function canonName(raw){
+  let n = String(raw||'').trim().toLowerCase();
+  if(!n) return '';
+  n = n.replace(/\b(hydrochloride|hcl|mesylate|maleate|tosylate|succinate|dihydrate|sulfate|citrate)\b/g,'').trim();
+  return BRAND[n] || n;
+}
+function editDistance(a,b){
+  const m=[...Array(b.length+1)].map((_,i)=>[i,...Array(a.length).fill(0)]);
+  for(let j=0;j<=a.length;j++) m[0][j]=j;
+  for(let i=1;i<=b.length;i++) for(let j=1;j<=a.length;j++)
+    m[i][j] = Math.min(m[i-1][j]+1, m[i][j-1]+1, m[i-1][j-1]+(a[j-1]===b[i-1]?0:1));
+  return m[b.length][a.length];
+}
+function nearest(n){
+  if(!n) return null;
+  const scored = AGENTS.map(a=>({a, d:editDistance(n,a)})).sort((x,y)=>x.d-y.d);
+  const sub = AGENTS.find(a=>a.includes(n)||n.includes(a));
+  if(sub) return sub;
+  return scored[0] && scored[0].d <= 3 ? scored[0].a : null;
+}
+const rowsFor = name => !PRO||!name ? [] : PRO.filter(r=>r.agent === canonName(name));
+
+const DOMAINS = ['diarrhoea','nausea_vomiting','constipation','appetite_loss','fatigue','pain',
+                 'dyspnoea','insomnia','global_health','physical_fn','role_fn','emotional_fn',
+                 'cognitive_fn','social_fn'];
+const nice = s => s.replace(/_fn$/,' functioning').replace(/_/g,' ');
+const short = n => n.slice(-5);
+
+function trialBlock(name){
+  const all = rowsFor(name);
+  if(!all.length) return null;
+  const canon = canonName(name), typed = String(name).trim();
+  const keep = all.filter(allowed);
+  const byTrial = {};
+  for(const r of keep){ (byTrial[r.nct_id] ||= []).push(r); }
+  const trials = Object.entries(byTrial).map(([nct,rs])=>{
+    const dom = {};
+    for(const r of rs){ (dom[r.domain] ||= []).push(r.delta_worse); }
+    return {nct, meta:rs[0], dom};
+  });
+  return {name: canon, alias: canon===typed.toLowerCase() ? null : typed,
+          trials, nBadInstrument: all.filter(r=>!r.instrument_ok).length};
+}
+
+function cell(v){
+  if(!v || !v.length) return '<span style="color:var(--ink-2)">—</span>';
+  return v.map(x=>x.toFixed(2)).join(' / ') + (v.length>1 ? ' <span class="flag">2 measures</span>' : '');
+}
+
+function pairings(b0, b1){
+  const out = [];
+  for(const a of b0.trials) for(const p of b1.trials){
+    const fa = a.dom[CONTROL], fp = p.dom[CONTROL];
+    out.push({a, p,
+      floor: (fa?Math.abs(fa[0]):0) + (fp?Math.abs(fp[0]):0),
+      match: a.meta.backbone_arm === p.meta.backbone_arm});
+  }
+  return out.sort((x,y)=>y.match-x.match);
+}
+
+function allDomainContrast(pr, n0, n1){
+  const doms = DOMAINS.filter(d=>pr.a.dom[d] && pr.p.dom[d]);
+  if(!doms.length) return '';
+  let h = `<h3 style="margin-top:20px">${short(pr.a.nct)} against ${short(pr.p.nct)}
+    ${pr.match ? '<span class="flag diff">backbone matched</span>'
+               : `<span class="flag">${esc(pr.a.meta.backbone_arm)} vs ${esc(pr.p.meta.backbone_arm)}</span>`}</h3>
+    <table><thead><tr><th>Domain</th><th>${esc(n0)}</th><th>${esc(n1)}</th>
+    <th>Difference</th><th>Above floor of ${pr.floor.toFixed(2)}?</th></tr></thead><tbody>`;
+  let nSurv = 0;
+  for(const d of doms){
+    const va = pr.a.dom[d][0], vb = pr.p.dom[d][0], diff = va - vb;
+    const surv = Math.abs(diff) > pr.floor;
+    if(surv) nSurv++;
+    h += `<tr><td>${nice(d)}</td><td>${va.toFixed(2)}</td><td>${vb.toFixed(2)}</td>
+      <td><b>${diff.toFixed(2)}</b></td>
+      <td>${surv ? '<span class="flag diff">yes</span>' : '<span class="flag">no</span>'}</td></tr>`;
+  }
+  h += `</tbody></table><p class="caveats" style="margin:6px 0 0">
+    ${nSurv} of ${doms.length} domains exceed this pairing's control floor.
+    ${pr.match ? '' : 'The backbones differ, so none of these differences isolates the drug.'}</p>`;
+  return h;
+}
+
+function renderPRO(){
+  if(!PRO) return;
+  const dom = $('domain').value, ALL = dom === '__all';
+  const names = ['A','B'].map(id=>$('name'+id).value.trim());
+  let blocks = names.map(trialBlock).filter(Boolean);
+  if(!ALL) blocks = blocks.map(b=>({...b, trials: b.trials.filter(t=>t.dom[dom])}));
+
+  if(!blocks.length){
+    const typed = names.map(canonName).filter(Boolean);
+    const guesses = [...new Set(typed.map(nearest).filter(Boolean))];
+    $('proOut').innerHTML = `
+      <div class="banner">${typed.length
+        ? `<b>No trial results for ${typed.map(t=>esc(t)).join(' or ')}.</b> `
+        : `<b>No drug named yet.</b> `}
+        This affects only this panel — the occupancy calculator above works for any compound, including one
+        that has never been in a trial, as long as you supply its exposure and binding data.</div>
+      ${guesses.length ? `<p class="caveats" style="margin:0 0 10px">Did you mean
+        ${guesses.map(g=>`<code>${g}</code>`).join(' or ')}?</p>` : ''}
+      <p class="caveats" style="margin:0">Only trials that posted domain-level QLQ-C30 results are in here,
+      which is a small minority of those that collected it. Use generic names — brand names for the drugs
+      below are recognised, salt forms are ignored. Agents available:<br>
+      ${AGENTS.map(a=>`<code>${a}</code>`).join(' ')}</p>`;
+    return;
+  }
+
+  let h = '';
+  for(const b of blocks){
+    h += `<h3 style="margin-top:18px">${esc(b.name)}${b.alias
+      ? ` <span style="font-weight:400;text-transform:none;color:var(--ink-2)">— you entered ${esc(b.alias)}</span>` : ''}</h3>`;
+    if(!b.trials.length){
+      h += `<div class="empty" style="padding:12px 0">No ${ALL?'':nice(dom)+' '}result under the current filter.</div>`;
+      continue;
+    }
+    if(ALL){
+      h += `<table><thead><tr><th>Domain</th>`
+         + b.trials.map(t=>`<th>${short(t.nct)}</th>`).join('') + `</tr></thead><tbody>`;
+      for(const d of DOMAINS){
+        if(!b.trials.some(t=>t.dom[d])) continue;
+        h += `<tr><td>${nice(d)}</td>` + b.trials.map(t=>`<td>${cell(t.dom[d])}</td>`).join('') + `</tr>`;
+      }
+      h += `<tr style="border-top:2px solid var(--axis)"><td><b>${nice(CONTROL)}</b> — control</td>`
+         + b.trials.map(t=>`<td style="color:var(--ink-2)">${cell(t.dom[CONTROL])}</td>`).join('')
+         + `</tr></tbody></table>`;
+      h += `<p class="caveats" style="margin:6px 0 0">` + b.trials.map(t=>
+        `<code>${short(t.nct)}</code> ${t.nct} · ${esc(String(t.meta.exp_group).slice(0,44))} · ${TYPE_LABEL[t.meta.comparison_type]}`
+      ).join('<br>') + `</p>`;
+    } else {
+      h += `<table><thead><tr><th>Trial</th><th>Experimental arm</th><th>Comparison</th>
+        <th>${nice(dom)}</th><th>Control</th></tr></thead><tbody>`;
+      for(const t of b.trials){
+        h += `<tr><td class="gene">${t.nct}</td>
+          <td style="font-size:12.5px">${esc(String(t.meta.exp_group).slice(0,46))}</td>
+          <td><span class="flag">${TYPE_LABEL[t.meta.comparison_type]}</span></td>
+          <td><b>${cell(t.dom[dom])}</b></td>
+          <td style="color:var(--ink-2)">${cell(t.dom[CONTROL])}</td></tr>`;
+      }
+      h += `</tbody></table>`;
+    }
+    if(b.nBadInstrument) h += `<p class="caveats" style="margin:6px 0 0">${b.nBadInstrument} row${b.nBadInstrument===1?'':'s'}
+      excluded: the outcome came from a different EORTC instrument, not the QLQ-C30.</p>`;
+  }
+
+  // within-drug spread
+  for(const b of blocks){
+    const spreads = (ALL ? DOMAINS : [dom]).map(d=>{
+      const v = b.trials.map(t=>t.dom[d]).filter(Boolean).map(x=>x[0]);
+      return v.length>1 ? {d, v, s:Math.max(...v)-Math.min(...v)} : null;
+    }).filter(Boolean).sort((x,y)=>y.s-x.s);
+    if(!spreads.length) continue;
+    const top = spreads[0];
+    h += `<div class="banner ${top.s>5?'warn':''}" style="margin-top:14px">
+      <b>${esc(b.name)} varies by ${top.s.toFixed(1)} points across its own trials on ${nice(top.d)}</b>
+      (${top.v.map(v=>v.toFixed(1)).join(', ')}).
+      ${ALL&&spreads.length>1 ? `Next largest: ${spreads.slice(1,4).map(s=>`${nice(s.d)} ${s.s.toFixed(1)}`).join(', ')}. ` : ''}
+      Any between-drug difference has to be read against this.</div>`;
+  }
+
+  // contrasts
+  if(blocks.length===2 && blocks[0].trials.length && blocks[1].trials.length){
+    const prs = pairings(blocks[0], blocks[1]);
+    const matched = prs.filter(p=>p.match);
+    if(ALL){
+      for(const pr of (matched.length ? matched : prs).slice(0,2))
+        h += allDomainContrast(pr, blocks[0].name, blocks[1].name);
+      if(!matched.length) h += `<div class="banner warn" style="margin-top:12px">
+        <b>No backbone-matched pairing exists for these two drugs.</b> Nothing above isolates the drug.</div>`;
+    } else {
+      h += `<h3 style="margin-top:20px">Every way this contrast can be drawn</h3>
+        <table><thead><tr><th>${esc(blocks[0].name)}</th><th>${esc(blocks[1].name)}</th>
+        <th>Difference</th><th>Control floor</th><th>Backbone</th></tr></thead><tbody>`;
+      const rows = prs.map(pr=>({...pr, diff: pr.a.dom[dom][0] - pr.p.dom[dom][0]}))
+                      .sort((x,y)=>(y.match-x.match)||(Math.abs(y.diff)-Math.abs(x.diff)));
+      for(const r of rows){
+        h += `<tr><td class="gene">${r.a.nct} <span style="color:var(--ink-2)">${r.a.dom[dom][0].toFixed(2)}</span></td>
+          <td class="gene">${r.p.nct} <span style="color:var(--ink-2)">${r.p.dom[dom][0].toFixed(2)}</span></td>
+          <td><b>${r.diff.toFixed(2)}</b></td>
+          <td style="color:var(--ink-2)">${r.floor.toFixed(2)}</td>
+          <td>${r.match?`<span class="flag diff">matched</span>`:`<span class="flag">${esc(r.a.meta.backbone_arm)} vs ${esc(r.p.meta.backbone_arm)}</span>`}</td></tr>`;
+      }
+      h += `</tbody></table>`;
+      const m = rows.filter(r=>r.match);
+      if(m.length){
+        const ok = Math.abs(m[0].diff) > m[0].floor;
+        h += `<div class="banner ${ok?'':'stop'}" style="margin-top:12px">
+          ${ok ? `<b>The backbone-matched comparison survives the control floor.</b> Difference ${m[0].diff.toFixed(2)} against a floor of ${m[0].floor.toFixed(2)}.`
+               : `<b>The backbone-matched comparison does not survive the control floor</b> — difference ${m[0].diff.toFixed(2)}, floor ${m[0].floor.toFixed(2)}. Larger differences in this table come from pairings with mismatched backbones, which is not evidence about the drugs.`}
+        </div>`;
+      } else {
+        h += `<div class="banner warn" style="margin-top:12px"><b>No backbone-matched pairing exists for these two drugs.</b>
+          Every difference above compares trials with different regimens behind the study drug, so none of them isolates the drug.</div>`;
+      }
+    }
+    h += `<p class="caveats" style="margin:10px 0 0">The control floor is the combined absolute between-arm
+      difference in <em>financial difficulties</em> for the two trials — a domain no drug can reach. A difference
+      smaller than its floor is not interpretable. The floor catches trial-level differences in general distress;
+      it does not catch mismatched backbones or differing assessment windows, which is why those are shown
+      separately.</p>`;
+  }
+  $('proOut').innerHTML = h;
+}
+
+['domain','proFilter'].forEach(id=>$(id).addEventListener('change',renderPRO));
+['A','B'].forEach(id=>$('name'+id).addEventListener('input',renderPRO));
+</script>
+</div>
+</body>
+</html>
