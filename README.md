@@ -80,7 +80,7 @@ placebo-controlled, matched-backbone or confounded.
 
 ## Licence
 
-To be decided.
+Apache 2.0
 
 ## Citation
 
