@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verification suite — Target Occupancy Calculator</title>
+<style>
+:root{color-scheme:light;--surface-1:#fff;--plane:#f9f9f9;--ink-1:#191919;--ink-2:#666;
+  --border:rgba(11,11,11,.10);--grid:#e7e7e7;--axis:#c2c2c2;--pass:#1a7f4b;--fail:#dc3c3d;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:system-ui,-apple-system,"Segoe UI",sans-serif}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--surface-1:#191919;--plane:#0b0b0b;
+  --ink-1:#efefef;--ink-2:#9c9c9c;--border:rgba(255,255,255,.10);--grid:#303030;--axis:#474747;--pass:#36b37e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--plane);color:var(--ink-1);font-family:var(--sans);font-size:15px;line-height:1.55}
+.wrap{max-width:900px;margin:0 auto;padding:28px 20px 70px}
+h1{font-size:22px;margin:0 0 6px}
+h2{font-size:15px;margin:26px 0 10px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-2)}
+p{margin:0 0 14px;color:var(--ink-2);max-width:68ch}
+.card{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:16px 18px}
+.summary{font-size:19px;font-weight:600;padding:14px 18px;border-radius:10px;margin:0 0 20px;
+  border:1px solid var(--border);background:var(--surface-1)}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-2);
+  padding:0 10px 7px 0;border-bottom:1px solid var(--axis)}
+td{padding:6px 10px 6px 0;border-bottom:1px solid var(--grid);vertical-align:top;font-variant-numeric:tabular-nums}
+td.v{font-family:var(--mono);font-size:12px;color:var(--ink-2)}
+.ok{color:var(--pass);font-weight:600}
+.no{color:var(--fail);font-weight:600}
+a{color:inherit}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Verification suite</h1>
+<p>Checks that the calculator computes what it claims. It loads
+<code>occupancy-core.js</code> — the same file the tool itself runs — plus the two data files, so a
+pass here is a statement about the live page rather than about a copy of it.</p>
+<p><b>This verifies arithmetic, not biology.</b> It cannot show that target occupancy predicts
+toxicity; that is an open scientific question, not a property of the software.</p>
+
+<div class="summary" id="summary">Running…</div>
+<div class="card"><table><thead><tr><th style="width:38%">Check</th><th style="width:16%">Expected</th>
+<th style="width:16%">Got</th><th style="width:30%">Why it matters</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+
+<h2>Data files</h2>
+<div class="card"><table><thead><tr><th style="width:38%">Check</th><th style="width:16%">Expected</th>
+<th style="width:16%">Got</th><th style="width:30%">Why it matters</th></tr></thead>
+<tbody id="datarows"><tr><td colspan="4" style="color:var(--ink-2)">Loading…</td></tr></tbody></table></div>
+
+<p style="margin-top:24px"><a href="index.html">← back to the calculator</a></p>
+</div>
+
+<script src="occupancy-core.js"></script>
+<script>
+const C = OccCore;
+let pass = 0, fail = 0;
+const close = (a, b, tol) => a !== null && b !== null && Math.abs(a - b) <= (tol === undefined ? 1e-9 : tol);
+
+function row(tbody, name, expected, got, ok, why){
+  pass += ok ? 1 : 0; fail += ok ? 0 : 1;
+  document.getElementById(tbody).insertAdjacentHTML('beforeend',
+    `<tr><td>${name}</td><td class="v">${expected}</td><td class="v">${got}</td>
+     <td style="color:var(--ink-2);font-size:12.5px">${ok?'<span class="ok">PASS</span>':'<span class="no">FAIL</span>'} — ${why}</td></tr>`);
+}
+const t = (n, e, g, ok, why) => row('rows', n, e, g, ok, why);
+
+/* --- the defining property of the equation --- */
+let v = C.occupancy(50, 50);
+t('Occupancy when free concentration equals Kd', '0.5', v, close(v, 0.5),
+  'Kd is by definition the concentration giving half occupancy. Any deviation means the equation or the units are wrong.');
+
+v = C.occupancy(0, 100);
+t('Occupancy at zero concentration', '0', v, close(v, 0), 'No drug, no engagement.');
+
+v = C.occupancy(1e9, 100);
+t('Occupancy at very high concentration', '→1', v.toFixed(6), v > 0.9999 && v < 1,
+  'The curve saturates at 1 and never exceeds it.');
+
+const mono = C.occupancy(20, 100) < C.occupancy(40, 100) && C.occupancy(40, 100) < C.occupancy(80, 100);
+t('Occupancy rises with concentration', 'true', String(mono), mono, 'Monotonic in concentration.');
+
+const mono2 = C.occupancy(50, 10) > C.occupancy(50, 100);
+t('Tighter binding gives higher occupancy', 'true', String(mono2), mono2, 'Monotonic in affinity.');
+
+v = C.occupancy(50, 0);
+t('Kd of zero is rejected', 'null', String(v), v === null, 'A zero or negative Kd is not a measurement.');
+
+/* --- unit conversion and free fraction, on real values --- */
+let e = C.freeFromLabel({cmax: 116, mw: 447.5, ppb: 85.3, acc: 1, cmin: 61});
+t('Palbociclib 116 ng/mL → total nM', '259.2', e.total.toFixed(1), close(e.total, 259.2, 0.05),
+  'ng/mL ÷ MW × 1000. A wrong conversion shifts every occupancy by a constant factor.');
+t('… × fraction unbound 0.147 → free nM', '38.1', e.free.toFixed(1), close(e.free, 38.1, 0.05),
+  'The free-drug correction. Skipping it overstates engagement several-fold.');
+t('Free never exceeds total', 'true', String(e.free < e.total), e.free < e.total,
+  'An inverted protein-binding term would show up here.');
+t('Trough computed on the same basis', '20.0', e.freeMin.toFixed(1), close(e.freeMin, 20.0, 0.1),
+  'Peak and trough must use identical conversion.');
+
+e = C.freeFromLabel({cmax: 100, mw: 500, ppb: 100, acc: 1});
+t('100% protein binding is rejected', 'null', String(e), e === null,
+  'Fully bound means no free drug; the equation has no meaning there.');
+
+e = C.freeFromLabel({cmax: 100, mw: 0, ppb: 90, acc: 1});
+t('Zero molecular weight is rejected', 'null', String(e), e === null, 'Would divide by zero.');
+
+const acc1 = C.freeFromLabel({cmax: 100, mw: 500, ppb: 90, acc: 1}).free;
+const acc2 = C.freeFromLabel({cmax: 100, mw: 500, ppb: 90, acc: 2}).free;
+t('Accumulation ratio scales linearly', '2.00×', (acc2 / acc1).toFixed(2), close(acc2 / acc1, 2, 1e-9),
+  'Doubling accumulation must double exposure, not something else.');
+
+/* --- pKd round trip --- */
+const a = C.parseBindingTable('GENE, pKd=7.0').rows[0].kd;
+const b = C.parseBindingTable('GENE, 100').rows[0].kd;
+t('pKd 7.0 and Kd 100 nM are the same thing', '100', a.toFixed(4), close(a, b, 1e-6),
+  'pKd = 9 − log10(Kd in nM). An off-by-three error here is a thousandfold mistake.');
+
+/* --- the parser --- */
+let p = C.parseBindingTable('CSNK2A1;CSNK2A3, 4.0');
+t('Composite gene names survive', 'CSNK2A1;CSNK2A3', p.rows.length ? p.rows[0].gene : '(dropped)',
+  p.rows.length === 1 && p.rows[0].gene === 'CSNK2A1;CSNK2A3',
+  'Semicolons appear inside gene names. Treating one as a separator silently deletes a real target.');
+
+p = C.parseBindingTable('A, 1\nB\t2\nC  3\nD 4');
+t('Comma, tab, double space and single space all parse', '4 rows', p.rows.length + ' rows',
+  p.rows.length === 4, 'People paste from spreadsheets, text files and PDFs.');
+
+p = C.parseBindingTable('GOOD, 10\nBADLINE\nALSOBAD, abc\nNEGATIVE, -5\nZERO, 0');
+t('Unreadable lines are rejected, not guessed', '1 good / 4 bad',
+  p.rows.length + ' good / ' + p.bad.length + ' bad', p.rows.length === 1 && p.bad.length === 4,
+  'A silently dropped line is worse than a visible error.');
+
+p = C.parseBindingTable('gene1, 500\nGENE1, 50');
+t('Duplicate gene keeps the tighter Kd', '50', p.rows.length === 1 ? p.rows[0].kd : 'n/a',
+  p.rows.length === 1 && p.rows[0].kd === 50, 'Case-insensitive, and the stronger measurement wins.');
+
+p = C.parseBindingTable('# a comment\n\nGENE, 10');
+t('Comments and blank lines ignored', '1 row', p.rows.length + ' rows', p.rows.length === 1,
+  'Pasted tables often carry headers.');
+
+/* --- strict numeric parsing --- */
+t('Numeric input rejects trailing text', 'null', String(C.num('10abc')), C.num('10abc') === null,
+  'Partial parseFloat matches can turn malformed values into plausible concentrations.');
+t('Binding parser rejects malformed numeric suffix', '1 good / 1 bad', (() => { const x=C.parseBindingTable('GENE, 10abc'); return x.rows.length+' good / '+x.bad.length+' bad'; })(),
+  (() => { const x=C.parseBindingTable('GENE, 10abc'); return x.rows.length===0 && x.bad.length===1; })(),
+  'Malformed affinity values must be rejected, not truncated.');
+p = C.parseBindingTable('GENE, Kd=12.5');
+t('Explicit Kd label parses', '12.5 nM', p.rows.length ? String(p.rows[0].kd) : 'none',
+  p.rows.length===1 && p.rows[0].kd===12.5, 'Accept explicit Kd notation while retaining strict numeric validation.');
+
+/* --- the differential criterion --- */
+let d = C.differential(0.60, 0.02, 0.05, 10);
+t('Engaged and far apart → differential', 'true', String(d.diff), d.diff === true,
+  '0.60 vs 0.02 is 30-fold with the higher side genuinely engaged.');
+
+d = C.differential(0.001, 0.00001, 0.05, 10);
+t('Far apart but neither engaged → not differential', 'false', String(d.diff), d.diff === false,
+  'A hundredfold difference between two numbers that both mean "nothing is happening".');
+
+d = C.differential(0.80, 0.75, 0.05, 10);
+t('Both engaged but close → not differential', 'false', String(d.diff), d.diff === false,
+  'Stops noise being read as a difference. Both conditions are required, not either.');
+
+d = C.differential(0.60, 0, 0.05, 10);
+t('Non-binder on one side → infinite fold', 'Infinity', String(d.fold), d.fold === Infinity && d.diff,
+  'A target absent from one drug’s panel, scored as a non-binder.');
+
+d = C.differential(0.2, 0.9, 0.05, 10);
+t('Direction is reported, both ways', 'B', String(d.dir), d.dir === 'B',
+  'The comparison is symmetric; a target can favour either drug.');
+
+/* --- dose scaling and headroom --- */
+v = C.concForOccupancy(100, 0.5);
+t('Concentration for 50% occupancy equals Kd', '100', v.toFixed(2), close(v, 100, 1e-6),
+  'Inverting the equation must return the Kd.');
+
+v = C.concForOccupancy(10, 0.9);
+t('Concentration for 90% occupancy is 9 × Kd', '90', v.toFixed(2), close(v, 90, 1e-6),
+  'θ/(1−θ) = 9. Underpins the exposure a project needs.');
+
+v = C.headroom(40, 0.5, 12);
+t('Headroom to 50% for Kd 40 at 12 nM free', '3.33×', v.toFixed(2), close(v, 3.3333, 1e-3),
+  'How far exposure can rise before an off-target crosses the threshold.');
+
+v = C.headroom(10, 0.5, 50);
+t('Headroom below 1 when already exceeded', '<1', v.toFixed(2), v < 1,
+  'A target already over the threshold must report no headroom, not a negative one.');
+
+const kd = 37, free = 9, th = 0.5;
+const consistent = close(C.occupancy(free * C.headroom(kd, th, free), kd), th, 1e-9);
+t('Headroom is self-consistent with occupancy', 'true', String(consistent), consistent,
+  'Scaling exposure by the headroom must land exactly on the threshold. Ties the two formulas together.');
+
+document.getElementById('summary').innerHTML = fail === 0
+  ? `<span class="ok">${pass} checks passed, 0 failed.</span>`
+  : `<span class="no">${fail} failed</span>, ${pass} passed.`;
+
+/* --- data file integrity --- */
+const dr = (n, e, g, ok, why) => row('datarows', n, e, g, ok, why);
+document.getElementById('datarows').innerHTML = '';
+
+Promise.all([
+  fetch('drugs.json').then(r => r.json()).catch(() => null),
+  fetch('pro.json').then(r => r.json()).catch(() => null)
+]).then(([lib, pro]) => {
+  if (!lib) { dr('drugs.json loads', 'yes', 'no', false, 'Served over HTTP? Opening the file directly will not work.'); }
+  else {
+    const keys = Object.keys(lib.drugs || {});
+    dr('drugs.json loads', 'yes', keys.length + ' drugs', keys.length > 0, 'The curated library.');
+    let allOK = true, detail = [];
+    for (const k of keys) {
+      const v = lib.drugs[k];
+      const ex = C.freeFromLabel(v);
+      const parsed = C.parseBindingTable(v.targets.map(x => x[0] + ', ' + x[1]).join('\n'));
+      const ok = ex !== null && parsed.bad.length === 0 && parsed.rows.length === v.targets.length;
+      if (!ok) allOK = false;
+      detail.push(`${k}: ${parsed.rows.length}/${v.targets.length} parsed, free ${ex ? ex.free.toFixed(1) : '—'} nM`);
+    }
+    dr('Every curated drug parses and computes', 'all', detail.join('; '), allOK,
+      'A library entry that fails to parse would silently lose targets.');
+    const co = (lib.coenriched || []).length;
+    dr('Co-enrichment annotation present', '>100', String(co), co > 100,
+      'The source’s own flag for proteins that co-purify rather than bind.');
+    const tenPlus = keys.every(k => lib.drugs[k].targets.length >= 10);
+    dr('Each curated drug clears the ten-target guard', 'true', String(tenPlus), tenPlus,
+      'Otherwise the tool would refuse a verdict on its own examples.');
+  }
+
+  if (!pro) { dr('pro.json loads', 'yes', 'no', false, 'Trial dataset missing.'); }
+  else {
+    const rows = pro.rows || [];
+    dr('pro.json loads', 'yes', rows.length + ' rows', rows.length > 0, 'The trial dataset.');
+    const agents = new Set(rows.map(r => r.agent));
+    dr('Agents available', '>10', String(agents.size), agents.size > 10, 'Breadth of the comparison set.');
+    const fields = ['nct_id','agent','domain','delta_worse','comparison_type','backbone_arm','instrument_ok','arm_ok','attributable','time_frame'];
+    const missing = fields.filter(f => !(f in (rows[0] || {})));
+    dr('Required fields present', 'none missing', missing.length ? missing.join(', ') : 'none',
+      missing.length === 0, 'The descriptive panel uses arm mapping, attribution and assessment-window provenance.');
+    const flagged = rows.filter(r => !r.instrument_ok).length;
+    dr('Non-QLQ-C30 rows are flagged, not deleted', '>0', String(flagged), flagged > 0,
+      'They are excluded at display time and counted, so the exclusion is visible.');
+    const ctrl = rows.filter(r => r.domain === 'financial_difficulties').length;
+    dr('Negative-control domain present', '>0', String(ctrl), ctrl > 0,
+      'Financial difficulties is the confounding floor for every comparison.');
+  }
+});
+</script>
+</body>
+</html>
