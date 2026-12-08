@@ -1,0 +1,1006 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Target Occupancy Calculator</title>
+<style>
+/* Design plan: a scientific instrument, not a dashboard. Neutral surfaces, one
+   accent hue (blue slot 1) reserved for "differentially occupied", everything
+   else in text inks. Shape (hollow) carries the non-binder channel so colour
+   never carries meaning alone. Light/dark from the same ramps. */
+:root{
+  color-scheme: light;
+  --surface-1:#ffffff; --plane:#f9f9f9;
+  --ink-1:#191919; --ink-2:#666666;
+  --grid:#e7e7e7; --axis:#c2c2c2; --border:rgba(11,11,11,0.10);
+  --series-1:#257de0; --critical:#dc3c3d; --warning:#fbb315;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{ color-scheme: dark;
+    --surface-1:#191919; --plane:#0b0b0b;
+    --ink-1:#efefef; --ink-2:#9c9c9c;
+    --grid:#303030; --axis:#474747; --border:rgba(255,255,255,0.10);
+    --series-1:#338ced; --critical:#dc3c3d; --warning:#fbb315;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--plane);color:var(--ink-1);font-family:var(--sans);font-size:15px;line-height:1.55}
+.wrap{max-width:1060px;margin:0 auto;padding:28px 20px 72px}
+h1{font-size:23px;margin:0 0 6px;letter-spacing:-0.01em}
+h2{font-size:16px;margin:0 0 12px;letter-spacing:-0.005em}
+h3{font-size:13px;margin:0 0 8px;color:var(--ink-2);font-weight:600;text-transform:uppercase;letter-spacing:0.05em}
+p{margin:0 0 12px}
+.sub{color:var(--ink-2);margin:0 0 24px;max-width:66ch}
+.card{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:18px;margin:0 0 18px}
+.grid2{display:grid;gap:18px;grid-template-columns:1fr}
+@media(min-width:780px){.grid2{grid-template-columns:1fr 1fr}}
+label{display:block;font-size:12.5px;color:var(--ink-2);margin:0 0 3px}
+input[type=text],input[type=number],textarea,select{
+  width:100%;padding:7px 9px;font:inherit;font-size:14px;background:var(--plane);
+  color:var(--ink-1);border:1px solid var(--border);border-radius:6px}
+textarea{font-family:var(--mono);font-size:12.5px;min-height:150px;resize:vertical;white-space:pre}
+.row{display:grid;gap:10px;grid-template-columns:1fr 1fr;margin:0 0 10px}
+.derived{font-family:var(--mono);font-size:12.5px;color:var(--ink-2);border-top:1px solid var(--border);margin-top:12px;padding-top:10px}
+.derived b{color:var(--ink-1);font-weight:600}
+button{font:inherit;font-size:14px;padding:8px 15px;border-radius:7px;border:1px solid var(--border);
+  background:var(--surface-1);color:var(--ink-1);cursor:pointer}
+button.primary{background:var(--series-1);border-color:var(--series-1);color:#fff;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin:0 0 18px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font-weight:600;color:var(--ink-2);font-size:11.5px;text-transform:uppercase;
+  letter-spacing:0.04em;padding:0 10px 7px 0;border-bottom:1px solid var(--axis)}
+td{padding:6px 10px 6px 0;border-bottom:1px solid var(--grid);font-variant-numeric:tabular-nums}
+td.gene{font-family:var(--mono);font-size:12.5px}
+.flag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:20px;border:1px solid var(--border);color:var(--ink-2)}
+.flag.diff{background:var(--series-1);border-color:var(--series-1);color:#fff;font-weight:600}
+.banner{border-radius:8px;padding:11px 14px;font-size:13.5px;margin:0 0 16px;border:1px solid var(--border)}
+.banner.warn{border-color:var(--warning);background:color-mix(in srgb,var(--warning) 11%,transparent)}
+.banner.stop{border-color:var(--critical);background:color-mix(in srgb,var(--critical) 10%,transparent)}
+.caveats{font-size:13.5px;color:var(--ink-2)}
+.caveats li{margin:0 0 7px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2);margin:0 0 4px}
+.key{display:inline-flex;align-items:center;gap:6px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--series-1)}
+.dot.other{background:var(--ink-2)}
+.dot.hollow{background:transparent;border:2px solid var(--ink-2)}
+.empty{color:var(--ink-2);font-size:14px;padding:22px 0;text-align:center}
+.tip{position:fixed;pointer-events:none;background:var(--surface-1);border:1px solid var(--axis);
+  border-radius:6px;padding:6px 9px;font-size:12px;font-family:var(--mono);box-shadow:0 2px 10px rgba(0,0,0,.14);
+  opacity:0;transition:opacity .09s;z-index:9}
+hr{border:0;border-top:1px solid var(--border);margin:22px 0}
+code{font-family:var(--mono);font-size:12.5px;background:var(--plane);padding:1px 5px;border-radius:4px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Target occupancy calculator</h1>
+<p class="sub">How tightly a drug binds a protein tells you little on its own. What matters is the fraction of
+that protein actually occupied at the exposure patients receive — which needs the <em>free</em> drug
+concentration, not the total. This computes that, compares two drugs, and refuses to give a verdict when
+the data are too thin to support one.</p>
+
+<div id="exampleBanner" class="banner warn" style="display:none">
+  <b>Format example loaded — these are not real drug values.</b> Replace every field with values from the
+  product label and a kinome profiling table before reading anything into the output.
+</div>
+
+<div class="controls">
+  <button class="primary" id="compute">Compute occupancy</button>
+  <button id="downloadSummary" disabled>Download summary (PDF)</button>
+  <button id="loadExample">Fill format example</button>
+  <button id="clear">Clear</button>
+</div>
+
+<div class="grid2">
+  <div class="card" id="cardA"></div>
+  <div class="card" id="cardB"></div>
+</div>
+
+<div class="card">
+  <h2>Assumptions you are making</h2>
+  <div class="row">
+    <div>
+      <label for="mult">Local concentration multiplier (× plasma free)</label>
+      <input type="number" id="mult" value="1" min="0.001" step="any">
+    </div>
+    <div>
+      <label for="absent">Targets absent from a drug's table are treated as</label>
+      <select id="absent">
+        <option value="nonbinder" selected>Non-binders (occupancy 0)</option>
+        <option value="unmeasured">Not measured (excluded from the comparison)</option>
+      </select>
+    </div>
+  </div>
+  <div class="row">
+    <div style="grid-column:1/-1">
+      <label for="coen">Proteins the source flags as possibly co-enriched</label>
+      <select id="coen">
+        <option value="exclude" selected>Flag and exclude from the differential</option>
+        <option value="flag">Flag but still count them</option>
+        <option value="ignore">Ignore the annotation</option>
+      </select>
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label for="floor">Occupancy floor for the higher drug</label>
+      <input type="number" id="floor" value="0.05" min="0" max="1" step="any">
+    </div>
+    <div>
+      <label for="fold">Minimum fold difference</label>
+      <input type="number" id="fold" value="10" min="1" step="any">
+    </div>
+  </div>
+  <p class="caveats" style="margin:4px 0 0">The multiplier asks what happens if tissue concentration exceeds
+  plasma. Raising it shifts every occupancy upward but rarely changes the <em>ranking</em>, which is the point
+  of being able to try it. The absent-target choice matters more than it looks: competition binding data
+  normally omit non-binders, so omission usually means "did not bind" — but if the two drugs were profiled
+  against different panels, omission means "never tested", and calling that a difference would be an
+  artefact.</p>
+</div>
+
+<div class="card">
+  <h2>Occupancy</h2>
+  <div id="verdict"></div>
+  <div id="tableWrap"><div class="empty">Enter exposure parameters and a Kd table for at least one drug, then compute.</div></div>
+</div>
+
+<div class="card">
+  <h2>Selectivity against the intended target</h2>
+  <p class="caveats" style="margin:0 0 14px">For a compound in development the question is rarely "what does
+  it hit" but "at the exposure needed to engage the thing I am aiming at, what else comes along". Name the
+  intended target and this answers that.</p>
+  <div class="row">
+    <div><label for="primary">Intended target (gene symbol)</label>
+      <input type="text" id="primary" placeholder="e.g. CDK4" spellcheck="false"></div>
+    <div><label for="goal">Occupancy wanted at that target</label>
+      <input type="number" id="goal" value="0.9" min="0.01" max="0.999" step="any"></div>
+  </div>
+  <div class="row">
+    <div><label for="tox">Off-target occupancy you treat as a concern</label>
+      <input type="number" id="tox" value="0.5" min="0.01" max="0.999" step="any"></div>
+    <div><label for="watch">Targets of concern (comma separated, optional)</label>
+      <input type="text" id="watch" placeholder="e.g. KDR, GSK3B" spellcheck="false"></div>
+  </div>
+  <div id="devOut"></div>
+</div>
+
+<div class="card" id="plotCard" style="display:none">
+  <h2>Occupancy, drug A against drug B</h2>
+  <div class="legend">
+    <span class="key"><span class="dot"></span> differentially occupied</span>
+    <span class="key"><span class="dot other"></span> occupied by both, or by neither above the floor</span>
+    <span class="key"><span class="dot hollow"></span> absent from one drug's table</span>
+  </div>
+  <div id="plot"></div>
+  <p class="caveats" id="plotNote" style="margin:8px 0 0"></p>
+</div>
+
+<div class="card" id="proCard">
+  <h2>What patients reported in trials</h2>
+  <p class="caveats" style="margin:0 0 14px">Reported EORTC QLQ-C30 outcome estimates from individual trials that posted
+  domain-level results. Each estimate is displayed with its assessment window and whether the source marked it as
+  attributable. These are descriptive trial records, not a cross-drug toxicity ranking. Type a drug name above
+  that matches one of the agents below.</p>
+  <div class="row">
+    <div>
+      <label for="domain">Domain</label>
+      <select id="domain">
+        <option value="__all">All domains</option>
+        <option value="diarrhoea" selected>Diarrhoea</option>
+        <option value="nausea_vomiting">Nausea and vomiting</option>
+        <option value="constipation">Constipation</option>
+        <option value="appetite_loss">Appetite loss</option>
+        <option value="fatigue">Fatigue</option>
+        <option value="pain">Pain</option>
+        <option value="dyspnoea">Dyspnoea</option>
+        <option value="global_health">Global health</option>
+        <option value="physical_fn">Physical functioning</option>
+      </select>
+    </div>
+    <div>
+      <label for="proFilter">Comparisons to include</label>
+      <select id="proFilter">
+        <option value="placebo" selected>Placebo-controlled only</option>
+        <option value="clean">Placebo-controlled or matched backbone</option>
+        <option value="all">All, including confounded</option>
+      </select>
+    </div>
+  </div>
+  <div id="proOut"><div class="empty">Loading trial data…</div></div>
+</div>
+
+<div class="card">
+  <h2>What this does not tell you</h2>
+  <ul class="caveats">
+    <li><b>Occupancy is engagement, not consequence.</b> Half-occupancy of a protein with large functional
+    reserve may do nothing; a fifth of a rate-limiting one may matter. A differentially occupied target is a
+    candidate, never a cause.</li>
+    <li><b>Binding constants are not interchangeable.</b> A competition-binding Kd, Ki, an enzymatic IC<sub>50</sub>
+    and a cellular EC<sub>50</sub> measure different things. Quantitative occupancy is calculated only for Kd;
+    Ki, IC50 and EC50 inputs are retained but the occupancy calculation is withheld.</li>
+    <li><b>Plasma free concentration is a proxy for what reaches the tissue</b> — a poor one for the gut lumen,
+    the CNS and anywhere with active transport. That is what the multiplier is for.</li>
+    <li><b>Active metabolites are excluded</b> unless you fold them into Cmax yourself. For drugs with
+    pharmacologically active metabolites this understates exposure.</li>
+    <li><b>Exposure inputs must use a consistent convention.</b> Do not apply an accumulation ratio to a steady-state
+    Cmax that already includes accumulation. Check dose, formulation, protein binding and sampling context for each drug.</li>
+    <li><b>Covalent inhibitors need a kinetic model.</b> The reversible equilibrium occupancy equation is suppressed
+    for compounds marked covalent; use k<sub>inact</sub>/K<sub>I</sub> and target turnover for irreversible engagement.</li>
+  </ul>
+</div>
+
+<p class="caveats" style="margin-top:26px">Occupancy = C<sub>free</sub> / (C<sub>free</sub> + K<sub>d</sub>).
+C<sub>free</sub> = (Cmax<sub>ng/mL</sub> / MW × 1000 × accumulation ratio) × (1 − PPB/100) × multiplier.
+pK<sub>d</sub> converts as K<sub>d</sub>(nM) = 10<sup>(9 − pK<sub>d</sub>)</sup>.
+<br><a href="tests.html" style="color:var(--series-1)">Verification suite</a> — arithmetic and data-file
+checks against the same code this page runs.</p>
+
+<div class="tip" id="tip"></div>
+
+<script src="occupancy-core.js"></script>
+<script>
+const DRUGS = [
+  {id:'A', label:'Drug A', name:'', cmax:'', mw:'', ppb:'', acc:'1', kd:''},
+  {id:'B', label:'Drug B', name:'', cmax:'', mw:'', ppb:'', acc:'1', kd:''}
+];
+
+function cardHTML(d){
+  return `<h2>${d.label}</h2>
+  <div style="margin:0 0 10px"><label for="lib${d.id}">Load a curated drug</label>
+    <select id="lib${d.id}"><option value="">— none, I'll enter my own —</option></select></div>
+  <div style="margin:0 0 10px"><label for="name${d.id}">Name</label>
+    <input type="text" id="name${d.id}" placeholder="e.g. the compound you are profiling"></div>
+  <div class="row">
+    <div><label for="cmax${d.id}">Cmax (ng/mL)</label><input type="number" id="cmax${d.id}" step="any"></div>
+    <div><label for="mw${d.id}">Molecular weight (g/mol)</label><input type="number" id="mw${d.id}" step="any"></div>
+  </div>
+  <div class="row">
+    <div><label for="ppb${d.id}">Plasma protein bound (%)</label><input type="number" id="ppb${d.id}" min="0" max="99.999" step="any"></div>
+    <div><label for="acc${d.id}">Accumulation ratio</label><input type="number" id="acc${d.id}" step="any" value="1"></div>
+  </div>
+  <div class="row">
+    <div><label for="cmin${d.id}">Trough Cmin (ng/mL) — optional</label><input type="number" id="cmin${d.id}" step="any"></div>
+    <div><label for="aff${d.id}">Affinity values are</label>
+      <select id="aff${d.id}">
+        <option value="Kd">K&#8338; — competition binding</option>
+        <option value="Ki">K&#7522;</option>
+        <option value="IC50">IC&#8325;&#8320; — enzymatic</option>
+        <option value="EC50">EC&#8325;&#8320; — cellular</option>
+      </select></div>
+  </div>
+  <div class="row">
+    <div><label for="free${d.id}">Or free concentration directly (nM)</label>
+      <input type="number" id="free${d.id}" step="any" placeholder="overrides the fields above"></div>
+    <div><label for="freemin${d.id}">Free trough (nM), optional</label>
+      <input type="number" id="freemin${d.id}" step="any"></div>
+  </div>
+  <div style="margin:0 0 10px;font-size:13px">
+    <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;color:var(--ink-1)">
+      <input type="checkbox" id="cov${d.id}" style="width:auto"> Covalent / irreversible inhibitor</label>
+  </div>
+  <div>
+    <label for="kd${d.id}">Binding table — one per line: <code>GENE, Kd_nM</code> or <code>GENE, pKd=8.4</code></label>
+    <textarea id="kd${d.id}" spellcheck="false" placeholder="GSK3A, 42&#10;CDK9, 310&#10;PIM1, pKd=6.8"></textarea>
+  </div>
+  <div class="derived" id="derived${d.id}">Enter Cmax, MW and protein binding to see the free concentration.</div>`;
+}
+document.getElementById('cardA').innerHTML = cardHTML(DRUGS[0]);
+document.getElementById('cardB').innerHTML = cardHTML(DRUGS[1]);
+
+const $ = id => document.getElementById(id);
+const num = OccCore.num;
+const occ = OccCore.occupancy;
+const parseKd = OccCore.parseBindingTable;
+
+function exposure(id){
+  const direct = num($('free'+id).value);
+  if(direct !== null && direct > 0){
+    const dmin = num($('freemin'+id).value);
+    return {direct:true, free:direct, freeMin:(dmin!==null && dmin>0 ? dmin : null),
+            total:null, cmax:null, mw:null, ppb:null, acc:null};
+  }
+  return OccCore.freeFromLabel({cmax:$('cmax'+id).value, mw:$('mw'+id).value,
+    ppb:$('ppb'+id).value, acc:$('acc'+id).value, cmin:$('cmin'+id).value});
+}
+
+const fmt = (x, p=3) => x===null||x===undefined ? '—' : x.toFixed(p);
+
+let LAST = null;
+
+function compute(){
+  const mult = num($('mult').value) ?? 1;
+  const floor = num($('floor').value) ?? 0.05;
+  const minFold = num($('fold').value) ?? 10;
+  const absentMode = $('absent').value;
+
+  const drugs = ['A','B'].map(id=>{
+    const exp = exposure(id);
+    const p = parseKd($('kd'+id).value);
+    const name = $('name'+id).value.trim() || ('Drug '+id);
+    const covalent = $('cov'+id).checked;
+    const aff = $('aff'+id).value;
+    const modelEligible = aff === 'Kd' && !covalent;
+    const free = exp ? exp.free*mult : null;
+    const freeMin = exp && exp.freeMin!==null ? exp.freeMin*mult : null;
+    const map = new Map(), mapMin = new Map();
+    const kds = new Map(p.rows.map(r=>[r.gene, r.kd]));
+    if(modelEligible && free!==null) for(const r of p.rows){
+      map.set(r.gene, occ(free, r.kd));
+      if(freeMin!==null) mapMin.set(r.gene, occ(freeMin, r.kd));
+    }
+    $('derived'+id).innerHTML = exp && exp.direct
+      ? `Free concentration entered directly: <b>${exp.free.toFixed(2)} nM</b>`
+        + (exp.freeMin!==null ? ` · trough <b>${exp.freeMin.toFixed(2)} nM</b>` : '')
+        + (mult!==1 ? ` · at ${mult}× → <b>${free.toFixed(2)} nM</b>` : '')
+        + ` · ${p.rows.length} target${p.rows.length===1?'':'s'} as ${$('aff'+id).value}`
+      : exp
+      ? `Total Cmax <b>${exp.total.toFixed(1)} nM</b> · free <b>${exp.free.toFixed(2)} nM</b>`
+        + (exp.freeMin!==null ? ` · free trough <b>${exp.freeMin.toFixed(2)} nM</b>` : '')
+        + (mult!==1 ? ` · at ${mult}× → <b>${free.toFixed(2)} nM</b>` : '')
+        + ` · ${p.rows.length} target${p.rows.length===1?'':'s'} as ${$('aff'+id).value}`
+        + (p.bad.length ? ` · <span style="color:var(--critical)">${p.bad.length} line${p.bad.length===1?'':'s'} not parsed</span>` : '')
+      : 'Enter Cmax, MW and protein binding to see the free concentration.';
+    return {id, name, exp, free, freeMin, map, mapMin, kds, covalent, modelEligible,
+            aff, nTargets:p.rows.length, bad:p.bad};
+  });
+
+  const [A,B] = drugs;
+  const genes = [...new Set([...A.map.keys(), ...B.map.keys()])];
+
+  const rows = genes.map(g=>{
+    const inA = A.map.has(g), inB = B.map.has(g);
+    let oa = inA ? A.map.get(g) : (absentMode==='nonbinder' && A.free!==null ? 0 : null);
+    let ob = inB ? B.map.get(g) : (absentMode==='nonbinder' && B.free!==null ? 0 : null);
+    const dd = OccCore.differential(oa, ob, floor, minFold);
+    let fold = dd.fold, dir = dd.dir, diff = dd.diff;
+    const coen = COEN.has(g) && $('coen').value !== 'ignore';
+    if(coen && $('coen').value === 'exclude') diff = false;
+    return {gene:g, oa, ob, fold, dir, diff, coen, absent: !inA || !inB};
+  }).sort((x,y)=> Math.max(y.oa??-1,y.ob??-1) - Math.max(x.oa??-1,x.ob??-1));
+
+  LAST = {A,B,rows,floor,minFold,absentMode,mult};
+  $('downloadSummary').disabled = false;
+  render();
+  renderDev();
+}
+
+function render(){
+  const {A,B,rows,floor,minFold} = LAST;
+  const vd = $('verdict');
+  const nDiff = rows.filter(r=>r.diff).length;
+  const comparable = A.modelEligible && B.modelEligible && A.free!==null && B.free!==null && A.nTargets>0 && B.nTargets>0;
+  const thin = Math.min(A.nTargets,B.nTargets) < 10;
+
+  const ineligible = [A,B].filter(d=>!d.modelEligible);
+  let v = '';
+  if(ineligible.length){
+    v += `<div class="banner stop"><b>Occupancy calculation withheld for ${ineligible.map(d=>esc(d.name)).join(' and ')}.</b>
+      ${ineligible.map(d=>d.covalent ? `${esc(d.name)} is marked covalent; reversible equilibrium occupancy is not an appropriate model. A kinetic model using k<sub>inact</sub>/K<sub>I</sub> and target resynthesis is needed.` : `${esc(d.name)} uses ${esc(d.aff)}, not Kd. Ki, IC50 and EC50 are not interchangeable with Kd and are not converted here.`).join(' ')}
+      Binding values remain visible in the input and source records, but no occupancy values or differential verdict are calculated.</div>`;
+  }
+  if(!A.free && !B.free){ v += ''; }
+  else if(!comparable){
+    v += `<div class="banner warn">A valid comparison requires both drugs to have exposure data, reversible binding, and Kd affinity values. The occupancy comparison is withheld until those conditions are met.</div>`;
+  } else if(thin){
+    v += `<div class="banner stop"><b>Inconclusive — too few targets to support a verdict.</b>
+      ${A.name} has ${A.nTargets} and ${B.name} has ${B.nTargets}; fewer than 10 for either drug means a
+      difference here could easily be an artefact of which targets happened to be measured. The conclusion is withheld.</div>`;
+  } else {
+    v += `<div class="banner"><b>${nDiff} differentially occupied target${nDiff===1?'':'s'}</b> — occupancy
+      ≥ ${floor} in the higher drug and ≥ ${minFold}-fold between them, across ${rows.length} compared.
+      These are candidates for a pharmacological difference between ${A.name} and ${B.name}, not an
+      explanation of one. Thresholds are user-set heuristics, not validated universal cut-offs.</div>`;
+  }
+  const badAll = [...A.bad, ...B.bad];
+  if(badAll.length) v += `<div class="banner stop">${badAll.length} line${badAll.length===1?'':'s'} could not
+    be read and ${badAll.length===1?'was':'were'} ignored: <code>${badAll.slice(0,4).map(s=>s.replace(/</g,'&lt;')).join('</code>, <code>')}</code>${badAll.length>4?' …':''}</div>`;
+  v += libraryNote();
+  vd.innerHTML = v;
+
+  if(!A.modelEligible || !B.modelEligible){
+    $('tableWrap').innerHTML = `<div class="empty">Occupancy table withheld: use reversible Kd values for both drugs. Non-Kd affinity measurements and covalent inhibitors are not passed through the equilibrium equation.</div>`;
+    $('plotCard').style.display='none'; return;
+  }
+  if(!rows.length){
+    $('tableWrap').innerHTML = `<div class="empty">No targets parsed yet.</div>`;
+    $('plotCard').style.display='none'; return;
+  }
+
+  const anyTrough = A.mapMin.size || B.mapMin.size;
+  const occCell = (val, drug, gene) => {
+    if(val===null) return '<span style="color:var(--ink-2)">n.m.</span>';
+    const mn = drug.mapMin.get(gene);
+    return fmt(val) + (mn!==undefined ? ` <span style="color:var(--ink-2)">&rarr; ${fmt(mn)}</span>` : '');
+  };
+  const head = `<tr><th>Target</th><th>${esc(A.name)}${anyTrough?' <span style="font-weight:400;text-transform:none">peak &rarr; trough</span>':''}</th>
+    <th>${esc(B.name)}${anyTrough?' <span style="font-weight:400;text-transform:none">peak &rarr; trough</span>':''}</th><th>Fold</th><th>Higher</th><th></th></tr>`;
+  const body = rows.map(r=>`<tr>
+    <td class="gene">${esc(r.gene)}</td>
+    <td>${occCell(r.oa, A, r.gene)}</td>
+    <td>${occCell(r.ob, B, r.gene)}</td>
+    <td>${r.fold===null?'—':(r.fold===Infinity?'∞':r.fold.toFixed(1)+'×')}</td>
+    <td>${r.dir?esc(r.dir==='A'?A.name:B.name):'—'}</td>
+    <td>${r.diff?'<span class="flag diff">differential</span>':''}${r.coen?' <span class="flag">co-enriched</span>':''}${(!r.diff&&!r.coen&&r.absent)?'<span class="flag">absent from one table</span>':''}</td>
+  </tr>`).join('');
+  $('tableWrap').innerHTML = `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
+
+  if(A.free!==null && B.free!==null) drawPlot(); else $('plotCard').style.display='none';
+}
+
+function esc(s){ return String(s).replace(/[<>&]/g, c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c])); }
+
+function drawPlot(){
+  const {A,B,rows} = LAST;
+  const pts = rows.filter(r=>r.oa!==null && r.ob!==null);
+  if(!pts.length){ $('plotCard').style.display='none'; return; }
+  $('plotCard').style.display='';
+
+  const W=640, H=440, m={t:14,r:18,b:52,l:60};
+  const pw=W-m.l-m.r, ph=H-m.t-m.b;
+  const x = v => m.l + v*pw, y = v => m.t + (1-v)*ph;
+  const ticks=[0,0.25,0.5,0.75,1];
+
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block;overflow:visible" role="img"
+     aria-label="Occupancy by ${esc(A.name)} against ${esc(B.name)}">`;
+  for(const t of ticks){
+    s+=`<line x1="${x(t)}" y1="${m.t}" x2="${x(t)}" y2="${m.t+ph}" stroke="var(--grid)" stroke-width="1"/>`;
+    s+=`<line x1="${m.l}" y1="${y(t)}" x2="${m.l+pw}" y2="${y(t)}" stroke="var(--grid)" stroke-width="1"/>`;
+    s+=`<text x="${x(t)}" y="${m.t+ph+18}" fill="var(--ink-2)" font-size="11" text-anchor="middle">${t}</text>`;
+    s+=`<text x="${m.l-9}" y="${y(t)+4}" fill="var(--ink-2)" font-size="11" text-anchor="end">${t}</text>`;
+  }
+  s+=`<line x1="${m.l}" y1="${m.t+ph}" x2="${m.l+pw}" y2="${m.t+ph}" stroke="var(--axis)" stroke-width="1"/>`;
+  s+=`<line x1="${m.l}" y1="${m.t}" x2="${m.l}" y2="${m.t+ph}" stroke="var(--axis)" stroke-width="1"/>`;
+  s+=`<line x1="${x(0)}" y1="${y(0)}" x2="${x(1)}" y2="${y(1)}" stroke="var(--axis)" stroke-width="1" stroke-dasharray="4 4"/>`;
+  s+=`<text x="${m.l+pw/2}" y="${H-10}" fill="var(--ink-2)" font-size="12" text-anchor="middle">occupancy — ${esc(A.name)}</text>`;
+  s+=`<text transform="translate(16,${m.t+ph/2}) rotate(-90)" fill="var(--ink-2)" font-size="12" text-anchor="middle">occupancy — ${esc(B.name)}</text>`;
+
+  for(const r of pts){
+    const cx=x(r.oa), cy=y(r.ob), hollow=r.absent;
+    const fill = r.diff ? 'var(--series-1)' : 'var(--ink-2)';
+    s+=`<circle cx="${cx}" cy="${cy}" r="5.5" fill="${hollow?'none':fill}" stroke="${hollow?fill:'var(--surface-1)'}"
+        stroke-width="2" data-g="${esc(r.gene)}" data-a="${fmt(r.oa)}" data-b="${fmt(r.ob)}"
+        data-f="${r.fold===Infinity?'∞':(r.fold===null?'—':r.fold.toFixed(1)+'×')}" style="cursor:crosshair"/>`;
+  }
+  const labelled = pts.filter(r=>r.diff).slice(0,6);
+  for(const r of labelled){
+    s+=`<text x="${x(r.oa)+9}" y="${y(r.ob)-7}" fill="var(--ink-1)" font-size="11"
+        font-family="var(--mono)">${esc(r.gene)}</text>`;
+  }
+  s+='</svg>';
+  $('plot').innerHTML = s;
+
+  const nHollow = pts.filter(p=>p.absent).length;
+  $('plotNote').innerHTML = `Dashed line is equal occupancy. ${labelled.length
+    ? `Labelled: the ${labelled.length} differentially occupied target${labelled.length===1?'':'s'} furthest from it. `
+    : 'No target meets the differential criterion. '}`
+    + (nHollow ? `Hollow markers (${nHollow}) are targets absent from one drug's table and scored as
+       non-binders — they sit on an axis by construction, not by measurement.` : '');
+
+  const tip=$('tip');
+  $('plot').querySelectorAll('circle').forEach(c=>{
+    c.addEventListener('mouseenter',e=>{
+      tip.innerHTML=`${c.dataset.g}<br>${esc(A.name)} ${c.dataset.a}<br>${esc(B.name)} ${c.dataset.b}<br>${c.dataset.f}`;
+      tip.style.opacity='1';
+    });
+    c.addEventListener('mousemove',e=>{ tip.style.left=(e.clientX+14)+'px'; tip.style.top=(e.clientY+14)+'px'; });
+    c.addEventListener('mouseleave',()=>{ tip.style.opacity='0'; });
+  });
+}
+
+function renderDev(){
+  const box = $('devOut');
+  if(!LAST){ box.innerHTML = ''; return; }
+  const gene = $('primary').value.trim().toUpperCase();
+  const goal = Math.min(0.999, Math.max(0.01, num($('goal').value) ?? 0.9));
+  if(!gene){
+    box.innerHTML = `<div class="empty" style="padding:14px 0">Name the intended target to see how much
+      exposure it needs and what else is engaged at that exposure.</div>`;
+    return;
+  }
+  let h = '';
+  for(const d of [LAST.A, LAST.B]){
+    if(!d.modelEligible || d.free===null || !d.kds.has(gene)) continue;
+    const kdP = d.kds.get(gene);
+    const now = occ(d.free, kdP);
+    const cNeed = OccCore.concForOccupancy(kdP, goal);
+    const scale = cNeed/d.free;
+    const tox = Math.min(0.999, Math.max(0.01, num($('tox').value) ?? 0.5));
+    const watch = new Set($('watch').value.split(/[,\s]+/).map(s=>s.trim().toUpperCase()).filter(Boolean));
+    const rows = [...d.kds.entries()].filter(([g])=>g!==gene)
+      .map(([g,kd])=>({g, kd, now: occ(d.free,kd), at: occ(cNeed,kd), ratio: kd/kdP,
+                       head: OccCore.headroom(kd, tox, d.free), watched: watch.has(g)}))
+      .sort((x,y)=>(y.watched-x.watched) || (y.at-x.at));
+    const over = rows.filter(r=>r.at>=tox).length;
+    const headroom = rows.length ? Math.min(...rows.map(r=>r.head)) : Infinity;
+    const binding = rows.find(r=>r.head===headroom);
+    h += `<h3 style="margin-top:18px">${esc(d.name)} &middot; intended target ${esc(gene)}${
+      d.covalent?' <span class="flag">covalent — occupancy not valid</span>':''}</h3>
+      <div class="banner ${scale>1?'warn':''}">
+        ${esc(d.aff)} ${kdP} nM &middot; occupancy at current free exposure <b>${fmt(now)}</b>.
+        Reaching ${(goal*100).toFixed(0)}% needs <b>${cNeed.toFixed(2)} nM</b> free, which is
+        <b>${scale.toFixed(2)}&times;</b> the current ${scale>1?'— a dose increase':'— reachable below the current dose'}.
+      </div>`;
+    if(!rows.length){ h += `<p class="caveats">No other targets in this drug's table.</p>`; continue; }
+    h += `<div class="banner ${headroom<1?'stop':(headroom<scale?'warn':'')}">
+      <b>Exposure headroom: ${headroom<1 ? 'none' : headroom.toFixed(2)+'×'}.</b>
+      ${headroom<1
+        ? `${esc(binding.g)} is already above ${(tox*100).toFixed(0)}% at the current exposure.`
+        : `You can raise free exposure ${headroom.toFixed(2)}-fold before ${esc(binding.g)} reaches
+           ${(tox*100).toFixed(0)}%. Your intended target needs ${scale.toFixed(2)}&times;, so the window
+           ${headroom>=scale?'accommodates it':'<b>does not accommodate it</b>'}.`}
+    </div>`;
+    h += `<table><thead><tr><th>Off-target</th><th>Fold weaker than ${esc(gene)}</th>
+      <th>Occupancy now</th><th>At ${(goal*100).toFixed(0)}% of ${esc(gene)}</th>
+      <th>Headroom to ${(tox*100).toFixed(0)}%</th></tr></thead><tbody>`;
+    for(const r of rows.slice(0,30)){
+      const hot = r.at>=tox;
+      h += `<tr${r.watched?' style="background:color-mix(in srgb,var(--warning) 12%,transparent)"':''}>
+        <td class="gene">${esc(r.g)}${r.watched?' <span class="flag">watched</span>':''}</td>
+        <td>${r.ratio>=1?r.ratio.toFixed(1)+'×':'<span style="color:var(--critical)">'+(1/r.ratio).toFixed(1)+'× tighter</span>'}</td>
+        <td>${fmt(r.now)}</td>
+        <td>${hot?'<b>':''}${fmt(r.at)}${hot?'</b>':''}</td>
+        <td>${r.head<1?'<span style="color:var(--critical)">exceeded</span>':r.head.toFixed(2)+'×'}</td></tr>`;
+    }
+    h += `</tbody></table><p class="caveats" style="margin:6px 0 0">
+      ${over} of ${rows.length} other target${rows.length===1?'':'s'} would exceed ${(tox*100).toFixed(0)}%
+      occupancy at the exposure needed for ${(goal*100).toFixed(0)}% of ${esc(gene)}${rows.length>30?' (first 30 shown)':''}.
+      Headroom is how far free exposure can rise before that target reaches ${(tox*100).toFixed(0)}%.
+      Anything bound <em>tighter</em> than the intended target is flagged in red — it is engaged first,
+      at every dose.</p>`;
+  }
+  if(!h) h = `<div class="empty" style="padding:14px 0">${esc(gene)} is not in either binding table, or
+    exposure is incomplete for the drug that has it.</div>`;
+  box.innerHTML = h;
+}
+['primary','goal','tox','watch'].forEach(id=>$(id).addEventListener('input',renderDev));
+
+/* ---------- curated drug library ---------- */
+let LIB = null, COEN = new Set();
+fetch('drugs.json').then(r=>r.json()).then(j=>{
+  LIB = j;
+  COEN = new Set(j.coenriched || []);
+  for(const id of ['A','B']){
+    const sel = $('lib'+id);
+    for(const [key,v] of Object.entries(j.drugs)){
+      const o = document.createElement('option');
+      o.value = key; o.textContent = v.label;
+      sel.appendChild(o);
+    }
+    sel.addEventListener('change', ()=>loadDrug(id, sel.value));
+  }
+}).catch(()=>{});
+
+function loadDrug(id, key){
+  if(!key || !LIB) return;
+  const v = LIB.drugs[key];
+  $('name'+id).value = v.label;
+  const doseScale = key === 'abemaciclib' ? 0.75 : 1;
+  $('cmax'+id).value = Number(v.cmax * doseScale).toFixed(4); $('mw'+id).value = v.mw;
+  $('ppb'+id).value = v.ppb;   $('acc'+id).value = v.acc;
+  $('cmin'+id).value = v.cmin === undefined ? '' : Number(v.cmin * doseScale).toFixed(4);
+  $('aff'+id).value = v.aff;
+  $('kd'+id).value = v.targets.map(t=>`${t[0]}, ${t[1]}`).join('\n');
+  const d = $('derived'+id);
+  d.innerHTML = `<b>${v.label}</b> &middot; ${v.dose}${doseScale!==1 ? ' · exposure scaled to 150 mg twice daily (0.75× from 200 mg twice daily source values)' : ''} &middot; ${v.targets.length} targets loaded. Press Compute.`;
+  renderPRO();
+}
+
+function libraryNote(){
+  if(!LIB) return '';
+  const keys = ['A','B'].map(id=>$('lib'+id).value).filter(Boolean);
+  if(!keys.length) return '';
+  return `<div class="banner" style="margin-top:14px"><b>Curated values in use.</b> `
+    + keys.map(k=>`<br><b>${LIB.drugs[k].label}:</b> ${LIB.drugs[k].note}`).join('')
+    + `<br><br>${LIB.source_note}</div>`;
+}
+
+$('compute').addEventListener('click', compute);
+$('clear').addEventListener('click', ()=>{
+  LAST = null; $('downloadSummary').disabled = true;
+  ['A','B'].forEach(id=>{ ['name','cmax','mw','ppb','kd','cmin','free','freemin'].forEach(f=>$(f+id).value='');
+    $('acc'+id).value='1'; $('aff'+id).value='Kd'; $('lib'+id).value=''; $('cov'+id).checked=false; });
+  $('primary').value=''; $('watch').value=''; $('devOut').innerHTML='';
+  $('mult').value='1'; $('exampleBanner').style.display='none';
+  $('tableWrap').innerHTML='<div class="empty">Enter exposure parameters and a Kd table for at least one drug, then compute.</div>';
+  $('verdict').innerHTML=''; $('plotCard').style.display='none';
+});
+$('loadExample').addEventListener('click', ()=>{
+  $('nameA').value='Example compound 1'; $('cmaxA').value='100'; $('mwA').value='500'; $('ppbA').value='90'; $('accA').value='1';
+  $('kdA').value=['KIN1, 12','KIN2, 40','KIN3, 150','KIN4, 900','KIN5, 3','KIN6, 2200','KIN7, 65','KIN8, 18','KIN9, 480','KIN10, 7','KIN11, 1300'].join('\n');
+  $('nameB').value='Example compound 2'; $('cmaxB').value='80'; $('mwB').value='450'; $('ppbB').value='95'; $('accB').value='1';
+  $('kdB').value=['KIN1, 15','KIN2, 2600','KIN3, 120','KIN4, 850','KIN5, 4','KIN7, 3100','KIN8, 25','KIN9, 500','KIN10, 9','KIN11, 1250','KIN12, 60'].join('\n');
+  $('exampleBanner').style.display='';
+  compute();
+});
+['mult','absent','floor','fold','coen'].forEach(id=>$(id).addEventListener('change',()=>{ if(LAST) compute(); }));
+
+/* ---------- patient-reported outcomes ---------- */
+const TYPE_LABEL = {placebo_controlled:'placebo-controlled', matched_backbone:'matched backbone',
+                    head_to_head_or_mismatch:'confounded'};
+let PRO = null, AGENTS = [];
+
+fetch('pro.json').then(r=>r.json()).then(j=>{
+  PRO = j.rows;
+  AGENTS = [...new Set(PRO.map(r=>r.agent))].sort();
+  renderPRO();
+}).catch(()=>{ $('proOut').innerHTML =
+  '<div class="banner stop">Trial data could not be loaded, so this panel is unavailable. The occupancy calculator above is unaffected.</div>'; });
+
+function allowed(r){
+  const f = $('proFilter').value;
+  if(!r.instrument_ok || !r.arm_ok) return false;
+  if(f==='all') return true;
+  if(f==='clean') return r.comparison_type!=='head_to_head_or_mismatch';
+  return r.comparison_type==='placebo_controlled';
+}
+const BRAND = {ibrance:'palbociclib', verzenio:'abemaciclib', lynparza:'olaparib', zejula:'niraparib',
+  talzenna:'talazoparib', xalkori:'crizotinib', tarceva:'erlotinib', sutent:'sunitinib',
+  nexavar:'sorafenib', imbruvica:'ibrutinib', rydapt:'midostaurin', afinitor:'everolimus',
+  velcade:'bortezomib', keytruda:'pembrolizumab', rituxan:'rituximab', mabthera:'rituximab',
+  herceptin:'trastuzumab', avastin:'bevacizumab', erbitux:'cetuximab', venclexta:'venetoclax'};
+
+function canonName(raw){
+  let n = String(raw||'').trim().toLowerCase();
+  if(!n) return '';
+  n = n.replace(/\b(hydrochloride|hcl|mesylate|maleate|tosylate|succinate|dihydrate|sulfate|citrate)\b/g,'').trim();
+  return BRAND[n] || n;
+}
+function editDistance(a,b){
+  const m=[...Array(b.length+1)].map((_,i)=>[i,...Array(a.length).fill(0)]);
+  for(let j=0;j<=a.length;j++) m[0][j]=j;
+  for(let i=1;i<=b.length;i++) for(let j=1;j<=a.length;j++)
+    m[i][j] = Math.min(m[i-1][j]+1, m[i][j-1]+1, m[i-1][j-1]+(a[j-1]===b[i-1]?0:1));
+  return m[b.length][a.length];
+}
+function nearest(n){
+  if(!n) return null;
+  const scored = AGENTS.map(a=>({a, d:editDistance(n,a)})).sort((x,y)=>x.d-y.d);
+  const sub = AGENTS.find(a=>a.includes(n)||n.includes(a));
+  if(sub) return sub;
+  return scored[0] && scored[0].d <= 3 ? scored[0].a : null;
+}
+const rowsFor = name => !PRO||!name ? [] : PRO.filter(r=>r.agent === canonName(name));
+
+const DOMAINS = ['diarrhoea','nausea_vomiting','constipation','appetite_loss','fatigue','pain',
+                 'dyspnoea','insomnia','global_health','physical_fn','role_fn','emotional_fn',
+                 'cognitive_fn','social_fn'];
+const nice = s => s.replace(/_fn$/,' functioning').replace(/_/g,' ');
+const short = n => n.slice(-5);
+
+function trialBlock(name){
+  const all = rowsFor(name);
+  if(!all.length) return null;
+  const canon = canonName(name), typed = String(name).trim();
+  const keep = all.filter(allowed);
+  const byTrial = {};
+  for(const r of keep){ (byTrial[r.nct_id] ||= []).push(r); }
+  const trials = Object.entries(byTrial).map(([nct,rs])=>{
+    const dom = {};
+    for(const r of rs){ (dom[r.domain] ||= []).push({
+      value:r.delta_worse, time_frame:r.time_frame || 'Not reported',
+      outcome_title:r.outcome_title || 'Not specified', attributable:!!r.attributable,
+      exp_group:r.exp_group || 'Not reported', comp_group:r.comp_group || 'Not reported',
+      comparison_type:r.comparison_type, exp_group:r.exp_group, comp_group:r.comp_group
+    }); }
+    return {nct, meta:rs[0], dom};
+  });
+  return {name: canon, alias: canon===typed.toLowerCase() ? null : typed,
+          trials, nBadInstrument: all.filter(r=>!r.instrument_ok).length, nBadArm:all.filter(r=>!r.arm_ok).length};
+}
+
+function cell(v){
+  if(!v || !v.length) return '<span style="color:var(--ink-2)">—</span>';
+  return v.map(r=>`<div style="margin:2px 0 6px"><b>${Number(r.value).toFixed(2)}</b>
+    <span class="flag">${r.attributable?'attributed':'not attributed'}</span>
+    <div class="caveats" style="font-size:11px">${esc(r.time_frame)}<br>${esc(r.exp_group)} vs ${esc(r.comp_group)}<br>${esc(r.outcome_title)}</div>
+  </div>`).join('');
+}
+
+function renderPRO(){
+  if(!PRO) return;
+  const dom = $('domain').value, ALL = dom === '__all';
+  const names = ['A','B'].map(id=>$('name'+id).value.trim());
+  let blocks = names.map(trialBlock).filter(Boolean);
+  if(!ALL) blocks = blocks.map(b=>({...b, trials: b.trials.filter(t=>t.dom[dom])}));
+
+  if(!blocks.length){
+    const typed = names.map(canonName).filter(Boolean);
+    const guesses = [...new Set(typed.map(nearest).filter(Boolean))];
+    $('proOut').innerHTML = `
+      <div class="banner">${typed.length
+        ? `<b>No trial results for ${typed.map(t=>esc(t)).join(' or ')}.</b> `
+        : `<b>No drug named yet.</b> `}
+        This affects only this panel — the occupancy calculator above works for any compound, including one
+        that has never been in a trial, as long as you supply its exposure and binding data.</div>
+      ${guesses.length ? `<p class="caveats" style="margin:0 0 10px">Did you mean
+        ${guesses.map(g=>`<code>${g}</code>`).join(' or ')}?</p>` : ''}
+      <p class="caveats" style="margin:0">Only trials that posted domain-level QLQ-C30 results are in here,
+      which is a small minority of those that collected it. Use generic names — brand names for the drugs
+      below are recognised, salt forms are ignored. Agents available:<br>
+      ${AGENTS.map(a=>`<code>${a}</code>`).join(' ')}</p>`;
+    return;
+  }
+
+  let h = '';
+  for(const b of blocks){
+    h += `<h3 style="margin-top:18px">${esc(b.name)}${b.alias
+      ? ` <span style="font-weight:400;text-transform:none;color:var(--ink-2)">— you entered ${esc(b.alias)}</span>` : ''}</h3>`;
+    if(!b.trials.length){
+      h += `<div class="empty" style="padding:12px 0">No ${ALL?'':nice(dom)+' '}result under the current filter.</div>`;
+      continue;
+    }
+    if(ALL){
+      h += `<table><thead><tr><th>Domain</th>`
+         + b.trials.map(t=>`<th>${short(t.nct)}</th>`).join('') + `</tr></thead><tbody>`;
+      for(const d of DOMAINS){
+        if(!b.trials.some(t=>t.dom[d])) continue;
+        h += `<tr><td>${nice(d)}</td>` + b.trials.map(t=>`<td>${cell(t.dom[d])}</td>`).join('') + `</tr>`;
+      }
+      h += `</tbody></table>`;
+      h += `<p class="caveats" style="margin:6px 0 0">` + b.trials.map(t=>
+        `<code>${short(t.nct)}</code> ${t.nct} · ${esc(String(t.meta.exp_group).slice(0,44))} · ${TYPE_LABEL[t.meta.comparison_type]}`
+      ).join('<br>') + `</p>`;
+    } else {
+      h += `<table><thead><tr><th>Trial</th><th>Experimental arm</th><th>Comparison</th>
+        <th>${nice(dom)} (reported estimate)</th><th>Assessment window</th></tr></thead><tbody>`;
+      for(const t of b.trials){
+        h += `<tr><td class="gene">${t.nct}</td>
+          <td style="font-size:12.5px">${esc(String(t.meta.exp_group).slice(0,46))}<br><span class="caveats">vs ${esc(String(t.meta.comp_group||'Not reported').slice(0,46))}</span></td>
+          <td><span class="flag">${TYPE_LABEL[t.meta.comparison_type] || t.meta.comparison_type}</span></td>
+          <td>${cell(t.dom[dom])}</td>
+          <td style="color:var(--ink-2)">${esc(String((t.dom[dom]||[]).map(r=>r.time_frame).join(' / ')||'Not reported'))}</td></tr>`;
+      }
+      h += `</tbody></table>`;
+    }
+    if(b.nBadInstrument || b.nBadArm) h += `<p class="caveats" style="margin:6px 0 0">${b.nBadInstrument} row${b.nBadInstrument===1?'':'s'} excluded for instrument mismatch; ${b.nBadArm} row${b.nBadArm===1?'':'s'} excluded for ambiguous treatment-arm mapping.</p>`;
+  }
+
+  h += `<div class="banner warn" style="margin-top:16px">
+    <b>Descriptive evidence only — not a comparative toxicity score.</b>
+    These are QLQ-C30 patient-reported outcome estimates from individual trials, not CTCAE adverse-event rates.
+    Trials may differ in population, comparator, dose, follow-up and assessment timing. Values are shown with
+    their reported assessment windows and attribution flags; no cross-trial drug-effect inference is made.
+    Multiple estimates from the same trial/domain are retained separately rather than selecting the first record.
+  </div>`;
+  $('proOut').innerHTML = h;
+}
+
+
+
+/* ---------- downloadable comparison summary ---------- */
+function downloadSummary(){
+  if(!LAST) return;
+  const {A,B,rows,floor,minFold,absentMode,mult} = LAST;
+  const stamp = new Date().toLocaleString();
+  const lines = [
+    'COMPARATIVE ONCOLOGY PHARMACOLOGY — COMPARISON SUMMARY',
+    `Generated: ${stamp}`,
+    '',
+    '1. COMPOUNDS AND EXPOSURE',
+  ];
+  for(const d of [A,B]){
+    lines.push(`\n${d.name}`);
+    lines.push(`Affinity input: ${d.aff}; covalent: ${d.covalent?'yes':'no'}; targets parsed: ${d.nTargets}`);
+    if(d.exp){
+      lines.push(`Exposure input: ${d.exp.direct?'direct free concentration':'label-derived Cmax'}`);
+      if(d.exp.direct) lines.push(`Entered free concentration: ${fmt(d.exp.free,3)} nM${d.exp.freeMin!==null?`; trough ${fmt(d.exp.freeMin,3)} nM`:''}`);
+      else lines.push(`Total Cmax: ${fmt(d.exp.total,3)} nM; free Cmax before multiplier: ${fmt(d.exp.free,3)} nM${d.exp.freeMin!==null?`; free trough before multiplier: ${fmt(d.exp.freeMin,3)} nM`:''}`);
+      lines.push(`Free concentration used after ${mult}× local multiplier: ${d.free===null?'not available':fmt(d.free,3)+' nM'}`);
+    } else lines.push('Exposure: not supplied or incomplete');
+    if(d.bad.length) lines.push(`Binding-table lines not parsed: ${d.bad.length} (${d.bad.join('; ')})`);
+  }
+  lines.push('', '2. MODEL SETTINGS',
+    `Differential occupancy floor: ${floor}`,
+    `Minimum fold difference: ${minFold}×`,
+    `Targets absent from a drug table treated as: ${absentMode}`,
+    `Local concentration multiplier: ${mult}×`,
+    'Occupancy equation: free concentration / (free concentration + Kd).',
+    '', '3. TARGET OCCUPANCY COMPARISON');
+  const eligible = A.modelEligible && B.modelEligible && A.free!==null && B.free!==null && A.nTargets>0 && B.nTargets>0;
+  const thin = Math.min(A.nTargets,B.nTargets)<10;
+  const diffCount = rows.filter(r=>r.diff).length;
+  if(!eligible) lines.push('Occupancy comparison withheld: both drugs require exposure data, reversible binding and Kd affinity inputs.');
+  else if(thin) lines.push(`Verdict withheld: fewer than 10 parsed targets for at least one drug (${A.nTargets} and ${B.nTargets}).`);
+  else lines.push(`${diffCount} differentially occupied target(s) under the selected heuristic thresholds, across ${rows.length} compared target(s). These are candidate pharmacological differences, not causal toxicity explanations.`);
+  if(eligible){
+    lines.push('', 'Target\t'+A.name+' occupancy\t'+B.name+' occupancy\tFold difference\tHigher\tFlags');
+    for(const r of rows){
+      const flags=[r.diff?'differential':'',r.coen?'co-enriched':'',r.absent?'absent from one table':''].filter(Boolean).join(', ');
+      lines.push([r.gene, r.oa===null?'not measured':fmt(r.oa,5), r.ob===null?'not measured':fmt(r.ob,5),
+        r.fold===null?'—':r.fold===Infinity?'infinite':r.fold.toFixed(2)+'×',
+        r.dir?(r.dir==='A'?A.name:B.name):'—',flags||'—'].join('\t'));
+    }
+  }
+  lines.push('', '4. SELECTIVITY SETTINGS',
+    `Intended target: ${$('primary').value.trim()||'not specified'}`,
+    `Desired intended-target occupancy: ${$('goal').value}`,
+    `Off-target concern threshold: ${$('tox').value}`,
+    `Watched targets: ${$('watch').value.trim()||'none'}`,
+    'See the on-screen selectivity panel for target-specific exposure/headroom calculations.');
+  lines.push('', '5. PATIENT-REPORTED OUTCOME EVIDENCE',
+    `Domain filter: ${$('domain').value==='__all'?'all domains':nice($('domain').value)}`,
+    `Comparison filter: ${$('proFilter').value}`,
+    'QLQ-C30 patient-reported outcome estimates from individual trials; these are not CTCAE adverse-event rates and are not a cross-drug toxicity ranking.');
+  let proCount=0;
+  if(PRO){
+    for(const id of ['A','B']){
+      const drugName=$('name'+id).value.trim();
+      const matching=rowsFor(drugName).filter(allowed).filter(r=>$('domain').value==='__all'||r.domain===$('domain').value);
+      if(!matching.length) continue;
+      lines.push(`\n${canonName(drugName)} — ${matching.length} included estimate(s)`);
+      lines.push('Trial\tDomain\tEstimate (delta worse)\tAssessment window\tComparison type\tExperimental arm\tComparator arm\tAttribution flag');
+      for(const r of matching){
+        proCount++;
+        lines.push([r.nct_id,r.domain,r.delta_worse,r.time_frame||'Not reported',TYPE_LABEL[r.comparison_type]||r.comparison_type,
+          r.exp_group||'Not reported',r.comp_group||'Not reported',r.attributable?'attributed':'not attributed'].join('\t'));
+      }
+    }
+  }
+  if(!proCount) lines.push('No matching PRO records available under the current drug names and filters (or trial data have not loaded).');
+  lines.push('', '6. INTERPRETATION AND LIMITATIONS',
+    'Occupancy estimates are model-derived from supplied binding and exposure inputs; they represent target engagement, not biological consequence.',
+    'Plasma free concentration is a proxy for target-site exposure. Tissue distribution, transporters, active metabolites, kinetics and target turnover may alter real engagement.',
+    'Differential thresholds are user-set heuristics, not validated universal cut-offs. Missing targets may reflect unmeasured targets, depending on the selected setting.',
+    'Covalent inhibitors and non-Kd affinity inputs are not eligible for the reversible equilibrium occupancy calculation.',
+    'PRO evidence is descriptive and trial-specific. Trials can differ in population, dose, comparator, follow-up and assessment timing; no causal cross-trial inference is made.',
+    '', 'This report is generated from the current platform inputs and filters. Verify source data and assumptions before research, development or clinical decisions.');
+  // Build a designed, paginated landscape PDF using native PDF drawing commands.
+  // No external library or network dependency is required.
+  const esc = value => String(value ?? '')
+    .replace(/×/g,'x').replace(/[–—]/g,'-').replace(/[‘’]/g,"'")
+    .replace(/[“”]/g,'"').replace(/·/g,'-').replace(/…/g,'...')
+    .replace(/≥/g,'>=').replace(/≤/g,'<=')
+    .replace(/[^\x20-\x7E]/g,'?')
+    .replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)');
+  const W=842, H=595, M=42, bottom=42;
+  const pagesOut=[]; let ops=[], y=H-48, pageNo=0;
+  const ink=[0.12,0.16,0.22], muted=[0.38,0.43,0.49], blue=[0.12,0.34,0.58], pale=[0.93,0.96,0.985], line=[0.84,0.87,0.90], white=[1,1,1];
+  const rgb=c=>c.map(v=>v.toFixed(3)).join(' ');
+  function rect(x,yy,w,h,fill,stroke=null){ ops.push(`${rgb(fill)} rg ${x} ${yy} ${w} ${h} re f`); if(stroke) ops.push(`${rgb(stroke)} RG ${x} ${yy} ${w} ${h} re S`); }
+  function txt(t,x,yy,size=9,color=ink,bold=false){ ops.push(`${rgb(color)} rg /${bold?'F2':'F1'} ${size} Tf 1 0 0 1 ${x} ${yy} Tm (${esc(t)}) Tj`); }
+  function lineAt(x1,y1,x2,y2,color=line,width=.6){ ops.push(`${rgb(color)} RG ${width} w ${x1} ${y1} m ${x2} ${y2} l S`); }
+  function wrap(t,maxChars){ const words=String(t??'').split(/\s+/); const out=[]; let a=''; for(const w of words){ if(!a) a=w; else if((a+' '+w).length<=maxChars) a+=' '+w; else {out.push(a);a=w;} } if(a)out.push(a); return out.length?out:['']; }
+  function footer(){ lineAt(M,30,W-M,30,line,.6); txt('COMPARATIVE ONCOLOGY PHARMACOLOGY  |  MODEL-GENERATED RESEARCH SUMMARY',M,17,7,muted); txt(`Page ${pageNo}`,W-M-35,17,7,muted); }
+  function newPage(kicker='COMPARISON REPORT'){ if(ops.length){ footer(); pagesOut.push(ops.join('\n')); } ops=[]; pageNo++; y=H-48; txt(kicker.toUpperCase(),M,y,7,blue,true); y-=18; }
+  function need(h){ if(y-h<bottom+12) newPage('COMPARISON REPORT - CONTINUED'); }
+  function heading(t,sub=''){ need(sub?48:32); y-=5; txt(t,M,y,15,ink,true); y-=17; if(sub){ for(const l of wrap(sub,135)){txt(l,M,y,8,muted);y-=11;} } lineAt(M,y,W-M,y,line,.8); y-=15; }
+  function paragraph(t,size=8.5,color=ink){ const max=Math.floor(150*(8.5/size)); for(const l of wrap(t,max)){ need(13); txt(l,M,y,size,color); y-=12; } y-=3; }
+  function metric(x,label,value,detail){ rect(x,y-62,180,58,pale); txt(label.toUpperCase(),x+12,y-20,7,muted,true); txt(value,x+12,y-42,17,blue,true); txt(detail,x+12,y-55,7,muted); }
+  function table(headers, rows, widths, opts={}){
+    const font=opts.font||7.2, rowH=opts.rowH||25, x0=M;
+    function drawHeader(){ rect(x0,y-22,W-2*M,22,blue); let x=x0+7; headers.forEach((h,i)=>{txt(h,x,y-14,6.8,white,true);x+=widths[i];}); y-=22; }
+    drawHeader();
+    rows.forEach((r,ri)=>{
+      const cells=r.map(v=>String(v??''));
+      const wrapped=cells.map((v,i)=>wrap(v,Math.max(8,Math.floor((widths[i]-12)/(font*.53)))));
+      const linesN=Math.max(1,...wrapped.map(a=>a.length)); const h=Math.max(rowH,linesN*9+8);
+      if(y-h<bottom+12){ newPage('DETAILED DATA TABLE - CONTINUED'); drawHeader(); }
+      if(ri%2===0) rect(x0,y-h,W-2*M,h,[0.965,0.972,0.98]);
+      let x=x0+7;
+      wrapped.forEach((arr,i)=>{arr.forEach((l,j)=>txt(l,x,y-11-j*9,font,ink,i===0));x+=widths[i];});
+      lineAt(x0,y-h,x0+(W-2*M),y-h,line,.35); y-=h;
+    }); y-=14;
+  }
+  // Cover and executive summary
+  newPage('COMPARATIVE ONCOLOGY PHARMACOLOGY');
+  y-=25; txt('Drug comparison report',M,y,25,ink,true); y-=23;
+  paragraph(`${A.name} versus ${B.name}  |  Generated ${stamp}`,10,muted);
+  rect(M,y-2,W-2*M,2,blue); y-=28;
+  heading('Executive summary','A concise interpretation of the current model run. This is a computational comparison, not a clinical safety ranking.');
+  const eligibleNow=A.modelEligible&&B.modelEligible&&A.free!==null&&B.free!==null&&A.nTargets>0&&B.nTargets>0;
+  const thinNow=Math.min(A.nTargets,B.nTargets)<10;
+  const nDiff=rows.filter(r=>r.diff).length;
+  const nCompared=rows.length;
+  metric(M,'Compound A - free Cmax',A.free===null?'Not available':fmt(A.free,2)+' nM',A.name);
+  metric(M+190,'Compound B - free Cmax',B.free===null?'Not available':fmt(B.free,2)+' nM',B.name);
+  metric(M+380,'Targets compared',String(nCompared),'Across supplied binding tables');
+  metric(M+570,'Differential targets',eligibleNow&&!thinNow?String(nDiff):'Withheld','Selected heuristic thresholds');
+  y-=82;
+  heading('Key interpretation');
+  if(!eligibleNow) paragraph('Occupancy comparison is withheld. Both compounds require eligible reversible Kd inputs and usable exposure values.',9);
+  else if(thinNow) paragraph(`The differential verdict is withheld because at least one compound has fewer than 10 parsed targets (${A.nTargets} and ${B.nTargets}).`,9);
+  else paragraph(`${nDiff} target(s) meet the selected differential-occupancy heuristic across ${nCompared} compared target(s). These are candidate pharmacological differences; they do not establish biological consequence or explain toxicity.`,9);
+  paragraph(`Exposure is estimated using ${mult}x local concentration multiplier. Target-site free concentration may differ from plasma-derived estimates.`,8.5,muted);
+  heading('How to read this report');
+  paragraph('Occupancy estimates describe modelled target engagement under the entered affinity and exposure assumptions. The PRO section summarizes trial-specific patient-reported outcomes and should not be interpreted as CTCAE adverse-event rates or as a cross-drug toxicity ranking. Missing targets may mean unmeasured, not necessarily nonbinding.',8.5);
+
+  newPage('01 - COMPOUND EXPOSURE'); heading('Compound and exposure inputs');
+  const expRows=[A,B].map(d=>[d.name,d.aff+(d.covalent?' / covalent':' / reversible'),String(d.nTargets),d.exp?(d.exp.direct?'Direct free concentration':'Label-derived Cmax'):'Not supplied',d.free===null?'Not available':fmt(d.free,3)+' nM',d.freeMin===null||d.freeMin===undefined?'Not supplied':fmt(d.freeMin,3)+' nM']);
+  table(['Compound','Affinity model','Targets','Exposure source','Free Cmax used','Free trough'],expRows,[150,105,55,145,115,120],{rowH:34,font:8});
+  heading('Exposure assumptions');
+  for(const d of [A,B]){
+    paragraph(`${d.name}: ${d.exp?(d.exp.direct?`Entered free concentration ${fmt(d.exp.free,3)} nM`:`Total Cmax ${fmt(d.exp.total,3)} nM; estimated free Cmax before multiplier ${fmt(d.exp.free,3)} nM`):'Exposure input incomplete'}. ${d.free===null?'No concentration used in occupancy calculation.':`Free concentration used after local multiplier: ${fmt(d.free,3)} nM.`}`,8.5);
+    if(d.bad.length) paragraph(`${d.name}: ${d.bad.length} binding-table line(s) were not parsed.`,8,muted);
+  }
+  heading('Model settings');
+  table(['Setting','Current value','Interpretation'],[
+    ['Differential occupancy floor',String(floor),'User-selected minimum occupancy threshold'],
+    ['Minimum fold difference',String(minFold)+'x','User-selected fold-change heuristic'],
+    ['Missing target handling',absentMode,'Absent entries may be unmeasured'],
+    ['Local concentration multiplier',String(mult)+'x','Approximation; not measured tissue exposure'],
+    ['Occupancy equation','Free concentration / (free concentration + Kd)','Reversible equilibrium approximation']
+  ],[190,150,350],{rowH:29,font:8});
+
+  newPage('02 - TARGET OCCUPANCY'); heading('Target occupancy comparison','Occupancy is shown as a fraction from 0 to 1. A missing value means the target was not available in that compound input table.');
+  if(eligibleNow){
+    const targetRows=rows.map(r=>[r.gene,r.oa===null?'Not measured':fmt(r.oa,3),r.ob===null?'Not measured':fmt(r.ob,3),r.fold===null?'Not calculated':r.fold===Infinity?'Not finite':r.fold.toFixed(2)+'x',r.dir?(r.dir==='A'?A.name:B.name):'No clear difference',[r.diff?'Differential':'',r.coen?'Co-enriched':'',r.absent?'Missing in one table':''].filter(Boolean).join('; ')||'-']);
+    table(['Target','A occupancy','B occupancy','Fold difference','Higher modelled occupancy','Flags'],targetRows,[125,90,90,95,150,208],{rowH:22,font:7.1});
+  } else paragraph('No quantitative occupancy table is shown because the current inputs do not meet model eligibility requirements.',9);
+  heading('Interpretation guardrails');
+  paragraph('The differential thresholds are heuristics, not validated universal cut-offs. Occupancy is not equivalent to pathway inhibition, efficacy, toxicity, or clinical target engagement. A high predicted occupancy should be treated as a hypothesis for follow-up, not a conclusion.',8.5);
+
+  newPage('03 - SELECTIVITY'); heading('Selectivity assessment settings');
+  table(['Parameter','Selected setting'],[
+    ['Intended target',$('primary').value.trim()||'Not specified'],
+    ['Desired intended-target occupancy',$('goal').value],
+    ['Off-target concern threshold',$('tox').value],
+    ['Watched targets',$('watch').value.trim()||'None']
+  ],[260,430],{rowH:30,font:8});
+  paragraph('Target-specific exposure and headroom calculations remain available in the on-screen selectivity panel. The settings above are reproduced here for traceability; they are not independent evidence of selectivity.',8.5,muted);
+
+  newPage('04 - CLINICAL PRO EVIDENCE'); heading('Patient-reported outcome evidence','Trial-level QLQ-C30 estimates retained as descriptive evidence. These are not CTCAE adverse-event incidence rates.');
+  paragraph(`Current filters: domain = ${$('domain').value==='__all'?'All domains':nice($('domain').value)}; comparison = ${$('proFilter').value}.`,8.5,muted);
+  let anyPro=false;
+  if(PRO){ for(const id of ['A','B']){
+    const nm=$('name'+id).value.trim(); const matching=rowsFor(nm).filter(allowed).filter(r=>$('domain').value==='__all'||r.domain===$('domain').value);
+    if(!matching.length) continue; anyPro=true;
+    heading(`${canonName(nm)} - ${matching.length} included estimate(s)`);
+    const proRows=matching.map(r=>[r.nct_id,r.domain,String(r.delta_worse),r.time_frame||'Not reported',TYPE_LABEL[r.comparison_type]||r.comparison_type,r.exp_group||'Not reported',r.comp_group||'Not reported',r.attributable?'Attributed':'Not attributed']);
+    table(['Trial','Domain','Estimate','Assessment window','Comparison','Experimental arm','Comparator arm','Attribution'],proRows,[78,82,55,140,95,105,105,72],{rowH:30,font:6.4});
+  }}
+  if(!anyPro) paragraph('No matching PRO records are available for the current compound names and filters, or trial data have not loaded.',9);
+  heading('Clinical evidence interpretation');
+  paragraph('Trials may differ in population, treatment backbone, dose, follow-up, instrument administration and assessment timing. Values should be interpreted within their originating trial. No causal cross-trial drug-effect inference is made.',8.5);
+
+  newPage('05 - LIMITATIONS & PROVENANCE'); heading('Interpretation and limitations');
+  const caveats=[
+    'Occupancy estimates are model-derived from supplied binding and exposure inputs; they represent target engagement, not biological consequence.',
+    'Plasma free concentration is a proxy for target-site exposure. Tissue distribution, transporters, active metabolites, kinetics and target turnover may alter real engagement.',
+    'Differential thresholds are user-set heuristics, not validated universal cut-offs. Missing targets may reflect unmeasured targets, depending on the selected setting.',
+    'Covalent inhibitors and non-Kd affinity inputs are not eligible for the reversible equilibrium occupancy calculation.',
+    'PRO evidence is descriptive and trial-specific. It is not CTCAE adverse-event incidence and does not support a cross-trial toxicity ranking.',
+    'Verify source data, assay provenance, dose assumptions and clinical context before research, development or clinical decisions.'
+  ];
+  caveats.forEach((c,i)=>{ need(40); rect(M,y-27,24,24,pale); txt(String(i+1),M+9,y-18,9,blue,true); const ls=wrap(c,125); ls.forEach((l,j)=>{txt(l,M+36,y-10-j*11,8.5,ink);}); y-=Math.max(38,ls.length*11+18); });
+  heading('Report provenance');
+  paragraph(`Generated from the live platform inputs and selected filters on ${stamp}. Compounds: ${A.name} and ${B.name}. The report reproduces the current model run; it does not independently validate binding data, pharmacokinetic assumptions or clinical outcomes.`,8.5,muted);
+
+  if(ops.length){ footer(); pagesOut.push(ops.join('\n')); }
+  const objects=[]; const addObj=body=>{objects.push(body);return objects.length;};
+  const catalogId=addObj(''), pagesId=addObj('');
+  const f1=addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  const f2=addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>');
+  const pageIds=[];
+  pagesOut.forEach(content=>{
+    const stream=`q\n${content}\nQ`;
+    const cid=addObj(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+    const pid=addObj(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${cid} 0 R >>`); pageIds.push(pid);
+  });
+  objects[catalogId-1]=`<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
+  objects[pagesId-1]=`<< /Type /Pages /Kids [${pageIds.map(id=>`${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
+  let pdf='%PDF-1.4\n%PDFGEN\n'; const offsets=[0];
+  objects.forEach((obj,i)=>{offsets.push(pdf.length);pdf+=`${i+1} 0 obj\n${obj}\nendobj\n`;});
+  const xref=pdf.length; pdf+=`xref\n0 ${objects.length+1}\n0000000000 65535 f \n`;
+  for(let i=1;i<offsets.length;i++)pdf+=`${String(offsets[i]).padStart(10,'0')} 00000 n \n`;
+  pdf+=`trailer\n<< /Size ${objects.length+1} /Root ${catalogId} 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  const blob=new Blob([pdf],{type:'application/pdf'});
+  const url=URL.createObjectURL(blob), a=document.createElement('a');
+  const safe=(A.name+'-vs-'+B.name).replace(/[^a-z0-9_-]+/gi,'_').replace(/^_|_$/g,'')||'comparison';
+  a.href=url; a.download=`occupancy-summary-${safe}.pdf`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+$('downloadSummary').addEventListener('click',downloadSummary);
+
+['domain','proFilter'].forEach(id=>$(id).addEventListener('change',renderPRO));
+['A','B'].forEach(id=>$('name'+id).addEventListener('input',renderPRO));
+</script>
+</div>
+</body>
+</html>
