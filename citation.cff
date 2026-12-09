@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata from this file."
+type: software
+title: "Target Occupancy Calculator"
+abstract: >-
+  A browser tool that combines a drug's binding affinities with its clinical exposure to
+  compute fractional target occupancy at the concentrations patients receive, compares two
+  drugs to identify the targets that separate them, and sets the result against between-arm
+  quality-of-life differentials from trials that posted domain-level EORTC QLQ-C30 results.
+authors:
+  - family-names: "SRINIVASAN"
+    given-names: "RANJANA"
+    orcid: "https://orcid.org/0009-0001-5903-4526"
+    affiliation: "DEPARTMENT OF PHARMACOLOGY AND THERAPEUTICS, SETH GSMC AND KEM HOSPITAL, MUMBAI"
+version: 0.1.0
+date-released: "2026-12-09"
+license: Apache-2.0
+repository-code: "https://github.com/ranjanargmc13-cpu/occupancy_tool"
+url: "https://ranjanargmc13-cpu.github.io/occupancy_tool/"
+keywords:
+  - target occupancy
+  - clinical pharmacology
+  - free drug hypothesis
+  - kinase inhibitor selectivity
+  - patient-reported outcomes
+  - EORTC QLQ-C30
